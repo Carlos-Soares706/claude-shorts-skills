@@ -6,8 +6,8 @@ One line per lesson: what broke or worked, and the value that fixed it. Newest s
 
 ### Setup
 - Pin three@0.170.0, postprocessing@6.36.6 (exact) and @react-three/postprocessing@3.0.4. Check that node_modules/@react-three/postprocessing/node_modules/postprocessing does NOT exist: a second copy (3.0.4 needs ^6.36.6, so 6.36.4 at the top made npm nest 6.39.6) makes the composer silently drop every custom Effect/Pass (ink, lens, bloom, tone, grade) because instanceof fails. Test: a shader that outputs pure red must turn the still red.
-- Keep the project on a short path (e.g. `E:\animated-shorts`): past Windows' 260-character limit, chrome-headless-shell fails to launch (ENOENT).
-- Kenney.nl downloads work through the page's signed link (`/download-link/<hex>` with the page cookie; plain URLs 404/403). All 29 3D environment kits are already in E:ssets-library (see SKILL.md, Local asset library). Fantasy Town and Castle GLBs use an external `Textures/colormap.png`, so keep each kit's GLBs beside its own Textures folder.
+- Keep the project on a short path (e.g. `C:\shorts`): past Windows' 260-character limit, chrome-headless-shell fails to launch (ENOENT).
+- Kenney.nl downloads work through the page's signed link (`/download-link/<hex>` with the page cookie; plain URLs 404/403). All 29 3D environment kits are already in `<ASSETS_DIR>` (see SKILL.md, Local asset library). Fantasy Town and Castle GLBs use an external `Textures/colormap.png`, so keep each kit's GLBs beside its own Textures folder.
 - For words.json, run faster-whisper "small" with the language set, `vad_filter=True` and no `initial_prompt` (the prompt made it skip the first 27 s), then align to the script with difflib.
 - Run the audio scripts with plain `python`, not `python -I`, or they can't import dsp.py.
 
