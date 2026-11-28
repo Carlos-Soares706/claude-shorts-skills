@@ -8,7 +8,7 @@
     "mc": "node src/director/mc.ts",
     "fx": "python scripts/mc_fx_textures.py",
     "demo": "python demo/build_demo.py",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/director"
   },
   "engines": {
     "node": ">=24"
