@@ -24,7 +24,7 @@ description: World building, lighting, sets, and environment for cartoon 3D shor
    - Midground — where action happens
    - Hazy silhouette background
 
-3. **Story props** — fill each set with props that say where we are (stacks, signs, laundry, pots, litter). Use `E:\assets-library`, recoloured to shot palette.
+3. **Story props** — fill each set with props that say where we are (stacks, signs, laundry, pots, litter). Use `<ASSETS_DIR>`, recoloured to shot palette.
 
 4. **Layered textures** — base colour → variation → stains/wear → dark edges in corners. **No large flat surface anywhere.**
 
@@ -110,7 +110,7 @@ description: World building, lighting, sets, and environment for cartoon 3D shor
 
 ---
 
-## Asset Library (`E:\assets-library`)
+## Asset Library (`<ASSETS_DIR>`)
 - 29 Kenney kits, 2,676 CC0 low-poly GLB models
 - Search: `python -I <ASSETS_DIR>/tools/use_assets.py x --search <words>`
 - Copy ONLY what short uses into `public/<video>/`

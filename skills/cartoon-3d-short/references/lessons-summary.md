@@ -12,7 +12,7 @@ one-line commands that cost a whole render.
 - Run `npm ls postprocessing three @react-three/postprocessing` before any render.
 
 ## Paths and environment
-- Keep the project on a short path (`E:\animated-shorts`). Past Windows' 260-char limit,
+- Keep the project on a short path (e.g. `C:\shorts`). Past Windows' 260-char limit,
   `chrome-headless-shell` fails to launch (ENOENT).
 - Render with `export TEMP='<big drive>/remotion-tmp' TMP='<big drive>/remotion-tmp'`.
   Every Remotion bundle copies `public/` (~1.3 GB) into `remotion-webpack-bundle-*` and never deletes it.
