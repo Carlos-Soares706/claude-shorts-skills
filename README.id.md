@@ -39,10 +39,10 @@ Tutup PowerShell lalu buka lagi supaya perintah barunya dikenali. Cek dengan `no
 ### 2. Pasang Claude Code
 
 ```powershell
-npm install -g @anthropic-ai/claude-code
+irm https://claude.ai/install.ps1 | iex
 ```
 
-Jalankan `claude` sekali, lalu login dengan akun Claude kamu. Cara pasang lainnya ada di [dokumentasi resmi](https://code.claude.com/docs/en/setup).
+Tutup PowerShell lalu buka lagi, jalankan `claude` sekali, lalu login dengan akun Claude kamu. Installer resmi ini tidak butuh npm dan Claude Code akan update sendiri. Cara pasang lainnya ada di [dokumentasi resmi](https://code.claude.com/docs/en/setup).
 
 ### 3. Ambil repo ini
 
@@ -108,7 +108,7 @@ pip3 install pillow numpy
 **2. Pasang Claude Code**, lalu jalankan `claude` sekali dan login
 
 ```bash
-npm install -g @anthropic-ai/claude-code
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
 **3. Ambil repo ini dan salin skill ke folder Claude**
@@ -142,7 +142,8 @@ claude
 
 ## Kalau ada masalah
 
-- `winget` / `node` / `git` tidak dikenal → tutup dan buka lagi PowerShell, atau restart PC.
+- `winget` / `node` / `git` / `claude` tidak dikenal → tutup dan buka lagi PowerShell, atau restart PC.
+- Dulu pasang Claude Code lewat `npm install -g @anthropic-ai/claude-code` lalu error? Pakai installer `irm https://claude.ai/install.ps1 | iex` di atas saja.
 - Skill tidak muncul → pastikan foldernya ada di `C:\Users\<nama>\.claude\skills\`, lalu mulai sesi `claude` baru.
 - Masih error? Laporkan di tab [**Issues**](https://github.com/fahniazz/claude-shorts-skills/issues): tulis OS, perintah yang dijalankan, dan pesan error lengkapnya.
 

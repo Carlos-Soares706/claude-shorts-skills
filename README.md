@@ -67,7 +67,7 @@ brew install git node python ffmpeg
 pip3 install pillow numpy
 
 # 2. Claude Code (run `claude` once and log in)
-npm install -g @anthropic-ai/claude-code
+curl -fsSL https://claude.ai/install.sh | bash
 
 # 3. + 4. Get the skills and copy them into Claude's folder
 git clone https://github.com/fahniazz/claude-shorts-skills
