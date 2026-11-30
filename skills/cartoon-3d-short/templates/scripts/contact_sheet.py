@@ -1,11 +1,19 @@
 # usage: python scripts/contact_sheet.py <dir> [per_sheet=16] [cols=8]
 # Lays the <dir>/x_<frame>.jpg stills out in frame order on sheet1.jpg, sheet2.jpg, ... (270 x 480 tiles, numbered).
-import glob, os, re, sys
+import argparse, glob, os, re
+
+ap = argparse.ArgumentParser(
+    description="Lay <dir>/x_<frame>.jpg stills out in frame order on numbered 270x480 contact sheets "
+                "(sheet1.jpg, sheet2.jpg, ...).",
+    epilog="example: python scripts/contact_sheet.py out/stills 16 8")
+ap.add_argument("dir", help="folder containing x_<frame>.jpg stills")
+ap.add_argument("per_sheet", nargs="?", type=int, default=16, help="stills per sheet (default: %(default)s)")
+ap.add_argument("cols", nargs="?", type=int, default=8, help="columns per sheet (default: %(default)s)")
+args = ap.parse_args()
+
 from PIL import Image, ImageDraw
 
-d = sys.argv[1]
-per = int(sys.argv[2]) if len(sys.argv) > 2 else 16
-cols = int(sys.argv[3]) if len(sys.argv) > 3 else 8
+d, per, cols = args.dir, args.per_sheet, args.cols
 frame = lambda p: int(re.findall(r"(\d+)\.jpg$", p)[0])
 fs = sorted(glob.glob(os.path.join(d, "x_*.jpg")), key=frame)
 W, H = 270, 480

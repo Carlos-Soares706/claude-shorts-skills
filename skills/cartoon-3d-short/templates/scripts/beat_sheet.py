@@ -8,14 +8,25 @@ read from the picture alone (who, what changed, what they feel). Then hand the s
 agent with the questions in SKILL.md ("Sound-off test and Opus inspection") and fix what it flags.
 Writes beats_<n>.jpg (24 phrases per sheet) and beats.md (phrase list with frames and times).
 """
-import json, os, subprocess, sys, textwrap
+import argparse, json, os, subprocess, textwrap
+
+ap = argparse.ArgumentParser(
+    description="Extract one frame per narration phrase from a video, labelled with the phrase, "
+                "into beats_<n>.jpg sheets and beats.md.",
+    epilog="example: python -I scripts/beat_sheet.py draft.mp4 words.json out/beats --at 0.6 --cols 6")
+ap.add_argument("video", help="rendered video file (e.g. draft.mp4)")
+ap.add_argument("words", help="word timings JSON from words_from_voice.py (e.g. words.json)")
+ap.add_argument("out", help="output folder for beats_<n>.jpg sheets and beats.md")
+ap.add_argument("--at", type=float, default=0.6,
+                help="fraction through each phrase at which to grab the frame (default: %(default)s)")
+ap.add_argument("--cols", type=int, default=6,
+                help="columns per beat sheet, 4 rows per sheet (default: %(default)s)")
+args = ap.parse_args()
+
 from PIL import Image, ImageDraw, ImageFont
 
-args = sys.argv[1:]
-def opt(k, d):
-    return args[args.index(k) + 1] if k in args else d
-video, words_path, out = args[0], args[1], args[2]
-AT, COLS, FPS = float(opt("--at", "0.6")), int(opt("--cols", "6")), 30
+video, words_path, out = args.video, args.words, args.out
+AT, COLS, FPS = args.at, args.cols, 30
 os.makedirs(out, exist_ok=True)
 
 words = json.load(open(words_path, encoding="utf-8"))
