@@ -88,12 +88,21 @@ claude
 - **Captions:** `captions.py` picks `/System/Library/Fonts/Supplemental/Arial Black.ttf` automatically; pass `--font` to use another font.
 - **Temp folder:** Optionally set `REMOTION_TMP=.tmp` so Remotion bundle caches stay easy to clean up.
 
+### Linux (not tested yet)
+
+Nobody has rendered a full short on Linux yet, so treat this as a starting point and report what you find in [issue #5](https://github.com/fahniazz/claude-shorts-skills/issues/5).
+
+- **Claude Code:** `curl -fsSL https://claude.ai/install.sh | bash`, then the same steps as macOS with `apt` instead of `brew` (e.g. `sudo apt install git python3 python3-pip ffmpeg`, plus Node 20+ from [nodejs.org](https://nodejs.org/)).
+- **Browser:** the render scripts use Google Chrome at `/usr/bin/google-chrome` or `/usr/bin/chromium` when present (or `CHROME_PATH`). Otherwise Remotion downloads its own headless browser, which needs a few system libraries; see Remotion's [Linux dependencies](https://www.remotion.dev/docs/miscellaneous/linux-dependencies).
+- **GL:** if `angle` fails, try `REMOTION_GL=angle-egl` (GPU) or `REMOTION_GL=swangle` (no GPU, much slower).
+- **Captions:** `captions.py` uses Arial Black from `ttf-mscorefonts-installer` if installed, else DejaVu Sans Bold; `--font` overrides.
+
 ## Settings
 
 | Variable | Used for |
 |---|---|
 | `REMOTION_TMP` | Temp folder for Remotion bundles; put it on a big drive (defaults to the system temp folder). |
-| `CHROME_PATH` | Optional Chrome/Chromium for rendering. If unset, the scripts use Chrome's usual Windows or macOS install when it exists, otherwise Remotion's own downloaded browser. |
+| `CHROME_PATH` | Optional Chrome/Chromium for rendering. If unset, the scripts use Chrome's usual Windows, macOS or Linux install when it exists, otherwise Remotion's own downloaded browser. |
 | `REMOTION_GL` | Optional Chromium OpenGL renderer (`angle` by default; e.g. `swangle` if there is no usable GPU). |
 | `PYTHON` | Optional Python executable called by Node QA/render scripts (defaults to `python` on Windows, `python3` on macOS/Linux). |
 | `ELEVENLABS_API_KEY` | Optional AI voice (`templates/scripts/eleven_voice.py`). Put it in your project's `.env`; never commit it. |
@@ -109,6 +118,13 @@ claude
 ## Contributing
 
 Pull requests are welcome. Start with a [`good first issue`](https://github.com/fahniazz/claude-shorts-skills/labels/good%20first%20issue) and read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributors
+
+Thank you to everyone who has sent a pull request:
+
+- [@vugn](https://github.com/vugn): macOS support (Chrome/GL/python3 fallbacks, rail tsconfig template, macOS notes), tested on Apple Silicon.
+- [@FSA-G](https://github.com/FSA-G): portable doc paths, `short_qa.py --help`, and the TypeScript check for the Minecraft engine in CI.
 
 ## Credits
 

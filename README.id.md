@@ -140,12 +140,25 @@ claude
 - **Caption:** `captions.py` otomatis memakai Arial Black bawaan macOS; pakai `--font` kalau mau font lain.
 - **Folder sementara:** Opsional atur `REMOTION_TMP=.tmp` agar cache bundle Remotion mudah dibersihkan.
 
+## Linux (belum dites)
+
+Belum ada yang me-render short penuh di Linux, jadi anggap ini titik awal dan laporkan hasilnya di [issue #5](https://github.com/fahniazz/claude-shorts-skills/issues/5) 🙏
+
+- **Claude Code:** `curl -fsSL https://claude.ai/install.sh | bash`, lalu langkahnya sama seperti macOS, tapi pakai `apt` (contoh: `sudo apt install git python3 python3-pip ffmpeg`, plus Node 20+ dari [nodejs.org](https://nodejs.org/)).
+- **Browser:** script render otomatis memakai Google Chrome di `/usr/bin/google-chrome` atau `/usr/bin/chromium` kalau ada (atau isi `CHROME_PATH`). Kalau tidak ada, Remotion mengunduh browser sendiri yang butuh beberapa library sistem, lihat [Linux dependencies](https://www.remotion.dev/docs/miscellaneous/linux-dependencies).
+- **GL:** kalau `angle` gagal, coba `REMOTION_GL=angle-egl` (GPU) atau `REMOTION_GL=swangle` (tanpa GPU, jauh lebih lambat).
+
 ## Kalau ada masalah
 
 - `winget` / `node` / `git` / `claude` tidak dikenal → tutup dan buka lagi PowerShell, atau restart PC.
 - Dulu pasang Claude Code lewat `npm install -g @anthropic-ai/claude-code` lalu error? Pakai installer `irm https://claude.ai/install.ps1 | iex` di atas saja.
 - Skill tidak muncul → pastikan foldernya ada di `C:\Users\<nama>\.claude\skills\`, lalu mulai sesi `claude` baru.
 - Masih error? Laporkan di tab [**Issues**](https://github.com/fahniazz/claude-shorts-skills/issues): tulis OS, perintah yang dijalankan, dan pesan error lengkapnya.
+
+## Terima kasih, kontributor 🙌
+
+- [@vugn](https://github.com/vugn): dukungan macOS, dites di Apple Silicon.
+- [@FSA-G](https://github.com/FSA-G): path dokumen yang netral, `short_qa.py --help`, dan cek TypeScript engine Minecraft di CI.
 
 ## Suka? Kasih ⭐
 

@@ -3,10 +3,13 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-// Chrome to render with: CHROME_PATH / REMOTION_CHROME if set, else the usual Windows/macOS install, else undefined (Remotion uses its own browser).
+// Chrome to render with: CHROME_PATH / REMOTION_CHROME if set, else the usual Windows/macOS/Linux install, else undefined (Remotion uses its own browser).
 const CHROME_CANDIDATES = [
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
 ];
 const BROWSER = process.env.CHROME_PATH || process.env.REMOTION_CHROME || CHROME_CANDIDATES.find((p) => existsSync(p)) || undefined;
 
