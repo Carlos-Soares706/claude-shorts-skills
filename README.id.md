@@ -159,6 +159,7 @@ Belum ada yang me-render short penuh di Linux, jadi anggap ini titik awal dan la
 
 - [@vugn](https://github.com/vugn): dukungan macOS, dites di Apple Silicon.
 - [@FSA-G](https://github.com/FSA-G): path dokumen yang netral, `short_qa.py --help`, dan cek TypeScript engine Minecraft di CI.
+- [@tun1r](https://github.com/tun1r): `--help` untuk `words_from_voice.py`, `contact_sheet.py` dan `beat_sheet.py`.
 
 ## Suka? Kasih ⭐
 
