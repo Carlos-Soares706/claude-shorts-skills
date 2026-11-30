@@ -3,13 +3,22 @@
 # the narration column in SCRIPT.md is aligned to the recognised words (difflib), so words.json always carries the
 # script's own spelling. Script words the recogniser missed get times interpolated between their aligned neighbours.
 # Output: [{"w": word, "s": start_s, "e": end_s, "beat": n}], plus <out>_raw.json with the untouched recognition.
-import difflib, json, os, re, sys
+import argparse, difflib, json, os, re
+
+ap = argparse.ArgumentParser(
+    description="Extract word timings from a voice-over with faster-whisper and align them to the narration column "
+                "of SCRIPT.md.",
+    epilog="example: python scripts/words_from_voice.py voice.wav SCRIPT.md words.json id")
+ap.add_argument("voice", help="voice-over audio file (e.g. voice.wav)")
+ap.add_argument("script", help="script markdown file with a | # | Beat | Narasi | table (e.g. SCRIPT.md)")
+ap.add_argument("out", help="output JSON path for aligned word timings (also writes <out>_raw.json)")
+ap.add_argument("language", nargs="?", default="id", help="Whisper language code (default: %(default)s)")
+args = ap.parse_args()
 
 if os.environ.get("HF_CACHE_DIR"): os.environ.setdefault("HF_HOME", os.environ["HF_CACHE_DIR"])
 from faster_whisper import WhisperModel
 
-wav, script, out = sys.argv[1:4]
-lang = sys.argv[4] if len(sys.argv) > 4 else "id"
+wav, script, out, lang = args.voice, args.script, args.out, args.language
 norm = lambda w: re.sub(r"[^0-9a-z]", "", w.lower())
 
 # narration column of the script table: | # | Beat | Narasi | Gambar |
