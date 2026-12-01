@@ -126,6 +126,7 @@ Thank you to everyone who has sent a pull request:
 - [@vugn](https://github.com/vugn): macOS support (Chrome/GL/python3 fallbacks, rail tsconfig template, macOS notes), tested on Apple Silicon.
 - [@FSA-G](https://github.com/FSA-G): portable doc paths, `short_qa.py --help`, and the TypeScript check for the Minecraft engine in CI.
 - [@tun1r](https://github.com/tun1r): `--help` for `words_from_voice.py`, `contact_sheet.py` and `beat_sheet.py`.
+- [@Divyanshgupta2580](https://github.com/Divyanshgupta2580): the link check (lychee) for the READMEs in CI.
 
 ## Credits
 
