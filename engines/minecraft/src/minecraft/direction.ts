@@ -3,7 +3,10 @@
 // eyes. Pure functions only, so a node check can evaluate the same camera the render uses.
 export type V3 = [number, number, number];
 export type EaseName = "linear" | "inOut" | "cubicOut" | "expoOut" | "backOut" | "expoIn";
-export type CamKey = { f: number; pos: V3; look: V3; fov: number; ease?: EaseName; /** a hard cut lands on this key: no smoothing across it */ cut?: boolean; /** where the lens focuses (the lead subject); default the look point */ focus?: V3 };
+export type CamKey = { f: number; pos: V3; look: V3; fov: number; ease?: EaseName; /** a hard cut lands on this key: no smoothing across it */ cut?: boolean; /** where the lens focuses (the lead subject); default the look point */ focus?: V3;
+  /** mc-villager R13: the screen-up direction (world vector, default [0, 1, 0]); a straight-down map camera needs it
+   *  (e.g. [1, 0, 0] = east at the top of the frame). Lerped between keys and normalized; no gimbal flip at top-down */
+  up?: V3 };
 export type Shake = { f: number; amp: number; len: number };
 export type PathKey = { f: number; at: V3; ease?: EaseName; arc?: number; facing?: number; look?: V3 | null; hidden?: boolean; rot?: V3;
   /** mobs: overall size (spawn pop), default 1 */
@@ -21,7 +24,7 @@ export type HeldKey = { f: number; item: string | null };
 export type DirEvent = { startFrame: number; endFrame: number; action: string; params: Record<string, unknown>; target: { kind: string; id: string }; intensity?: number };
 /** the raid fields (mc-raid Wave A: HUD, bell, arrows, shocks, boundary, imagined look, flows, vex rings, banners) are
  *  documented in types.ts (RaidFxDir) and projects/mc-raid/FX.md */
-export type ShotDirection = import("./types").RaidFxDir & import("./types").MountainFxDir & {
+export type ShotDirection = import("./types").RaidFxDir & import("./types").MountainFxDir & import("./types").ChickFxDir & import("./types").JoaquinFxDir & import("./types").Itw03FxDir & import("./types").Itw03MudDir & import("./types").Itw04FxDir & import("./types").ThunderFxDir & import("./types").TintedFxDir & import("./types").VillagerFxDir & {
   cam?: CamKey[]; shake?: Shake[];
   /** this shot's dissolve IN length in frames (overrides the default 12 when the plan dissolves into it); the shot
    *  before runs on for the same length. Short (~6) for two angles of the same character, so no ghost double. */
@@ -143,7 +146,7 @@ export type ShotDirection = import("./types").RaidFxDir & import("./types").Moun
   memories?: import("./TapperFx").MemorySpec[];
 };
 /** `atmo` at the top = the default fog for every shot (a shot's own `atmo` wins) */
-export type Direction = { shots: Record<string, ShotDirection>; atmo?: import("./types").AtmoSpec | false; /** itw-02 default `imagineKeep` for every shot */ imagineKeep?: string[] };
+export type Direction = import("./types").ChickFxTop & { shots: Record<string, ShotDirection>; atmo?: import("./types").AtmoSpec | false; /** itw-02 default `imagineKeep` for every shot */ imagineKeep?: string[] };
 
 const c01 = (v: number) => Math.max(0, Math.min(1, v));
 export const EASE: Record<EaseName, (t: number) => number> = {
@@ -169,15 +172,18 @@ export const seg = <K extends { f: number; ease?: EaseName }>(keys: K[], f: numb
 };
 
 /** the raw keyed camera (eased per segment) + impact shakes, before smoothing */
-const camRaw = (d: ShotDirection, f: number): { pos: V3; look: V3; fov: number; focus: V3 } => {
+const UP0: V3 = [0, 1, 0];
+const norm3 = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const camRaw = (d: ShotDirection, f: number): { pos: V3; look: V3; fov: number; focus: V3; up?: V3 } => {
   const [a, b, k] = seg(d.cam!, f);
   const pos = lerp3(a.pos, b.pos, k), look = lerp3(a.look, b.look, k), focus = lerp3(a.focus ?? a.look, b.focus ?? b.look, k);
   const fov = lerp(a.fov, b.fov, k);
+  const up = a.up || b.up ? norm3(lerp3(a.up ?? UP0, b.up ?? UP0, k)) : undefined;
   for (const s of d.shake ?? []) if (f >= s.f && f < s.f + s.len) {
     const e = Math.pow(1 - (f - s.f) / s.len, 2) * s.amp;
     look[0] += Math.sin(f * 1.3) * e; look[1] += Math.cos(f * 1.7) * e; look[2] += Math.sin(f * 1.1 + 1) * e * 0.6;
   }
-  return { pos, look, fov, focus };
+  return up ? { pos, look, fov, focus, up } : { pos, look, fov, focus };
 };
 
 /** camera smoothing window: a gaussian over +-CAM_SMOOTH*2 frames, so a whip keeps its speed but never jerks
@@ -185,7 +191,7 @@ const camRaw = (d: ShotDirection, f: number): { pos: V3; look: V3; fov: number; 
 export const CAM_SMOOTH = 2.0;
 
 /** camera this frame: keys, smoothed in time, + a never-still handheld drift */
-export const camAt = (d: ShotDirection, f: number, seed = 0): { pos: V3; look: V3; fov: number; focus: V3 } | null => {
+export const camAt = (d: ShotDirection, f: number, seed = 0): { pos: V3; look: V3; fov: number; focus: V3; up?: V3 } | null => {
   if (!d.cam?.length) return null;
   // a hard cut lands on a whole key frame: an in-between frame just before it still shows the old shot
   for (const k of d.cam) if (k.cut && f > k.f - 1 && f < k.f) f = k.f - 1;
@@ -201,7 +207,9 @@ export const camAt = (d: ShotDirection, f: number, seed = 0): { pos: V3; look: V
       for (let j = 0; j < 3; j++) { pos[j] += c.pos[j] * w; look[j] += c.look[j] * w; focus[j] += c.focus[j] * w; }
       fov += c.fov * w; ws += w;
     }
+    const up0 = out.up;
     out = { pos: pos.map((v) => v / ws) as V3, look: look.map((v) => v / ws) as V3, fov: fov / ws, focus: focus.map((v) => v / ws) as V3 };
+    if (up0) out.up = up0;   // R13: the up vector is not smoothed (keys hold it; a slerp-free lerp is enough)
   }
   // handheld: two slow sines, ~1.5 cm
   out.pos[0] += Math.sin(f / 23 + seed) * 0.015; out.pos[1] += Math.sin(f / 29 + seed * 1.7) * 0.012;
@@ -224,18 +232,52 @@ export const camAt = (d: ShotDirection, f: number, seed = 0): { pos: V3; look: V
   return out;
 };
 
-/** a path's state this frame: position (with jump arc), facing, look, moving, hidden, rotation */
-export const pathAt = (keys: PathKey[] | undefined, f: number) => {
+/** gaitSync: leg swing amount for a ground speed (blocks per 30 fps frame; vanilla limbSwingAmount = 4 x blocks per
+ *  tick), capped at a stroll (walk) or a sprint (run) */
+export const gaitAmt = (spd: number, run: boolean, vanilla = false) => Math.max(0.15, Math.min(vanilla ? (run ? VAN_RUN : VAN_WALK) : run ? 0.82 : 0.6, 6 * spd));
+/** motion "vanilla": the swing amount of a walk / sprint (legs 1.4 x, arms 1 x this, rad): between the old stroll and the game's 0.86 / 1 */
+export const VAN_WALK = 0.62, VAN_RUN = 0.81;
+/** gaitSync: leg phase per block so the planted foot moves with the ground (0.75-block legs, half a swing cycle =
+ *  one foot's stance = 2 L sin(1.4 amt) blocks) */
+const gaitRate = (amt: number) => (Math.PI / 0.6662) / Math.max(0.25, 1.5 * Math.sin(1.4 * amt));
+const GAIT_MIN = 0.004, GAIT_RUN = 0.17, GAIT_JUMP = 1.5, GAIT_WARP = 1.5, GAIT_HOP = 0.2;
+/** gaitSync: leg phase per frame never faster than a brisk walk / a sprint cadence (a very fast key move slides a
+ *  little instead of a blur of legs) */
+const GAIT_CAD = (run: boolean) => (run ? 1.2 : 0.8);
+const gaitRun = (k: PathKey, s: number) => k.gait === "run" || (k.gait === undefined && s > GAIT_RUN);
+/** a path's state this frame: position (with jump arc), facing, look, moving, hidden, rotation. sync (gaitSync):
+ *  moving also on the key frame itself, and `stride` (leg phase from the distance walked) + `speed` */
+export const pathAt = (keys: PathKey[] | undefined, f: number, sync = false, vanilla = false) => {
   if (!keys?.length) return null;
   const [a, b, k, raw] = seg(keys, f);
-  const at = lerp3(a.at, b.at, k);
-  if (b.arc && a !== b) at[1] += 4 * b.arc * raw * (1 - raw);
-  const moving = a !== b && Math.hypot(b.at[0] - a.at[0], b.at[2] - a.at[2]) > 0.05 && raw > 0 && raw < 1;
+  const segD = Math.hypot(b.at[0] - a.at[0], b.at[2] - a.at[2]), segS = a !== b ? segD / Math.max(1e-6, b.f - a.f) : 0;
+  // gaitSync: a key jump faster than 1.5 blocks / frame is a warp (cut / hidden move): no in-between position
+  const warp = sync && segS > GAIT_WARP;
+  const at = warp ? [...(raw < 1 ? a.at : b.at)] as V3 : lerp3(a.at, b.at, k);
+  // vanilla: autokey's small run hop (arc <= GAIT_HOP) is ground, no bob and no airborne stop of the legs
+  const hop = (k: PathKey) => !!k.arc && !(vanilla && k.arc <= GAIT_HOP);
+  if (hop(b) && a !== b) at[1] += 4 * b.arc! * raw * (1 - raw);
+  // gaitSync: airborne segments (an arc jump, or a drop / climb of more than 1.5 blocks in one key; stairs still walk)
+  const air = sync && (hop(b) || Math.abs(b.at[1] - a.at[1]) > GAIT_JUMP);
+  const moving = sync ? a !== b && segS > GAIT_MIN && !warp && !air && raw >= 0 && raw < 1 : a !== b && segD > 0.05 && raw > 0 && raw < 1;
+  let stride: number | undefined, speed: number | undefined;
+  if (sync) {
+    stride = 0;
+    for (let i = 1; i < keys.length; i++) {
+      const p = keys[i - 1], q = keys[i];
+      if (p.f >= f) break;
+      const d = Math.hypot(q.at[0] - p.at[0], q.at[2] - p.at[2]), s = d / Math.max(1e-6, q.f - p.f);
+      if (s <= GAIT_MIN || s > GAIT_WARP || hop(q) || Math.abs(q.at[1] - p.at[1]) > GAIT_JUMP) continue;
+      const part = q.f <= f ? 1 : (p === a && q === b ? k : 0), run = gaitRun(q, s);
+      stride += d * part * Math.min(gaitRate(gaitAmt(s, run, vanilla)), GAIT_CAD(run) / s);
+    }
+    speed = moving ? segS : 0;
+  }
   const facing = b.facing !== undefined && a.facing !== undefined ? lerp(a.facing, b.facing, c01(raw * 3)) : (a.facing ?? b.facing);
   const num = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : lerp(x ?? 0, y ?? 0, k));
   return { at, facing, look: a.look, moving, aim: num(a.aim, b.aim), squash: num(a.squash, b.squash), hidden: !!(raw >= 1 ? b.hidden : a.hidden), scale: a.scale === undefined && b.scale === undefined ? undefined : lerp(a.scale ?? 1, b.scale ?? 1, k), rot: a.rot && b.rot ? lerp3(a.rot, b.rot, k) : (b.rot ?? a.rot),
     tilt: a.tilt === undefined && b.tilt === undefined ? undefined : ([lerp(a.tilt?.[0] ?? 0, b.tilt?.[0] ?? 0, k), lerp(a.tilt?.[1] ?? 0, b.tilt?.[1] ?? 0, k)] as [number, number]),
-    gait: moving ? (b.gait ?? "walk") : undefined };
+    gait: moving ? (sync ? (gaitRun(b, segS) ? "run" : "walk") : (b.gait ?? "walk")) : undefined, stride, speed };
 };
 
 /** the held item this frame: prop id (null = empty hand, undefined = no keys) and its pop-in scale */
@@ -283,14 +325,19 @@ export const FUSE = 45;
 export const flashAt = (d: ShotDirection | undefined, f: number) => {
   let w = 0;
   // whole key frames: a 1-frame white stays 1/30 s at any output fps
-  for (const b of d?.bolts ?? []) { const u = Math.floor(f - b.f - 1); if (u >= 0 && u < (b.flash ?? 2)) w = Math.max(w, u === 0 ? 1 : 0.55 * (1 - (u - 1) / (b.flash ?? 2))); }
+  // bolt flash: whole number = white frames (old meaning, full strength); 0 < flash < 1 = strength over the default 2 frames
+  for (const b of d?.bolts ?? []) {
+    const fl = b.flash ?? 2, weak = fl > 0 && fl < 1, n = weak ? 2 : fl, k = weak ? fl : 1, u = Math.floor(f - b.f - 1);
+    if (u >= 0 && u < n) w = Math.max(w, k * (u === 0 ? 1 : 0.55 * (1 - (u - 1) / n)));
+  }
   for (const b of d?.booms ?? []) { const u = Math.floor(f - b.f); if (b.flash !== 0 && u >= 0 && u < (b.flash ?? 2)) w = Math.max(w, u === 0 ? 0.92 : 0.45 * (1 - (u - 1) / (b.flash ?? 2))); }
   return w;
 };
 /** scene light boost 0..1 (sky and fill brighten): the lightning flicker after a strike */
 export const glowAt = (d: ShotDirection | undefined, f: number) => {
   let g = 0;
-  for (const b of d?.bolts ?? []) g = Math.max(g, boltK(f - b.f, b.glow));
+  // a soft bolt (0 < flash < 1) also lifts the scene by that strength; whole-number / 0 / unset flash = the old full lift
+  for (const b of d?.bolts ?? []) g = Math.max(g, boltK(f - b.f, b.glow) * (b.flash !== undefined && b.flash > 0 && b.flash < 1 ? b.flash : 1));
   return g;
 };
 /** every impact shake of a shot as [frame, amp, len]: plain shakes are in `shake`; these come from bolts and booms */

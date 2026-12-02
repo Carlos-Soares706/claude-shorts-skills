@@ -52,8 +52,10 @@ const tagTexture = (text: string) => {
   return t;
 };
 
-/** `at` = the point the tag's bottom edge sits on (world); `size` = scale on the game's 0.025 blocks per font pixel */
-export const NameTag: React.FC<{ text: string; at: [number, number, number]; size?: number; opacity?: number }> = ({ text, at, size = 1, opacity = 1 }) => {
+/** `at` = the point the tag's bottom edge sits on (world); `size` = scale on the game's 0.025 blocks per font pixel;
+ *  `px` (mc-chickenfall far read) = a constant box height on screen instead, in px of a 1920 px tall frame (the text
+ *  cap height is 0.7 of it), whatever the distance or the parent's scale; `gapPx` lifts it that many px off `at` */
+export const NameTag: React.FC<{ text: string; at: [number, number, number]; size?: number; opacity?: number; px?: number; gapPx?: number }> = ({ text, at, size = 1, opacity = 1, px, gapPx = 0 }) => {
   const sprite = useMemo(() => {
     // drawn over everything (depth func always) but it still writes its own depth: with the depth test off WebGL writes
     // no depth, and the lens blur / fog then treat the tag as the far background behind it (letters blurred away)
@@ -66,6 +68,21 @@ export const NameTag: React.FC<{ text: string; at: [number, number, number]; siz
   }, [text]);
   const W = tagWidth(text) + 1, u = 0.025 * size;
   sprite.scale.set(W * u, 10 * u, 1);
+  sprite.center.set(0.5, px ? -gapPx / px : 0);
+  sprite.onBeforeRender = px
+    ? (_r, _s, cam) => {
+      // the world height that is `px` px on screen at the tag's depth, undone by the parent's scale
+      const pc = cam as THREE.PerspectiveCamera;
+      if (!pc.isPerspectiveCamera) return;
+      const p = new THREE.Vector3().setFromMatrixPosition(sprite.matrixWorld), cp = new THREE.Vector3().setFromMatrixPosition(pc.matrixWorld);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(pc.getWorldQuaternion(new THREE.Quaternion()));
+      const d = Math.max(0.1, p.sub(cp).dot(fwd)), h = (px * 2 * d * Math.tan((pc.fov * Math.PI) / 360)) / 1920;
+      const ps = sprite.parent ? sprite.parent.getWorldScale(new THREE.Vector3()).y : 1;
+      sprite.scale.set((W / 10) * h / ps, h / ps, 1);
+      sprite.updateMatrixWorld();
+      sprite.modelViewMatrix.multiplyMatrices(pc.matrixWorldInverse, sprite.matrixWorld);
+    }
+    : () => {};
   (sprite.material as THREE.SpriteMaterial).opacity = opacity;
   sprite.visible = opacity > 0.01;
   return <primitive object={sprite} position={at} />;

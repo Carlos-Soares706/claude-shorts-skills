@@ -26,7 +26,7 @@ export type MobModel = {
   scale?: number;
   /** an extra idle on top of the rig's (Mob.tsx poseMob): "witch" = nose wiggle, head bob, robe sway, hat drag;
    *  "chicken" = head bob + pecks, wing ruffles, flapping on a run */
-  idle?: "witch" | "chicken";
+  idle?: "witch" | "chicken" | "piglin";
   /** recolour the skin's red pixels to this colour (keeps their shading): red belongs to one character in a short */
   noRed?: string;
   /** legs' walk swing factor for a villager rig (default 0.5; the witch 0.28 so the legs stay inside the robe) */
@@ -104,6 +104,8 @@ const HORSE: MobModel = {
 const CREEPER: MobModel = {
   tex: [64, 32], rig: "creeper", head: "head", defaultTexture: "entity/creeper/creeper",
   textures: (t) => t === "entity/creeper/creeper",
+  // mc-thunder R4: the charged swirl (EnergySwirlLayer), drawn only from a `charged` act (mobs/thunder.ts)
+  slots: [{ tex: "entity/creeper/creeper_armor" }],
   parts: [
     { name: "head", at: [0, 6, 0], cubes: [c(0, 0, [-4, -8, -4], [8, 8, 8])] },
     { name: "body", at: [0, 6, 0], cubes: [c(16, 16, [-4, 0, -2], [8, 12, 4])] },
@@ -133,7 +135,15 @@ const ZOMBIE: MobModel = { tex: [64, 64], rig: "humanoid", head: "head", default
 /** the player's act items (mc-raid R9): off-hand shield, ominous bottle, totem, a sword; staged as slots, looked up by key.
  *  itw-02 adds the family pickaxes (stone / iron / gold) at the end (sets staged before keep their five slots) */
 export const PLAYER_ITEM_TEX = ["entity/shield/shield_base_nopattern", "item/ominous_bottle", "item/totem_of_undying", "item/iron_sword", "item/bell",
-  "item/stone_pickaxe", "item/iron_pickaxe", "item/golden_pickaxe"];
+  "item/stone_pickaxe", "item/iron_pickaxe", "item/golden_pickaxe", "item/water_bucket", "item/diamond_pickaxe", "item/netherite_pickaxe",
+  // mc-thunder R11: first-person block items (drawn as the game's block models in the hand, FirstPerson.ts) + the ingot
+  "block/cobblestone", "item/copper_ingot", "block/lightning_rod",
+  // mc-tinted B1: a tinted glass block in the hand (translucent, props/BlockItem.ts)
+  "block/tinted_glass",
+  // mc-villager R7: a lead (pov `present`, shot 02) and the golden apple (shot 20)
+  "item/lead", "item/golden_apple",
+  // mc-villager B1: the splash potion (bottle + liquid overlay, drawn tinted as one sprite: props/PotionItem.ts)
+  "item/splash_potion", "item/potion_overlay"];
 const PLAYER_WIDE: MobModel = { tex: [64, 64], rig: "humanoid", head: "head", defaultTexture: "entity/player/wide/steve", textures: (t) => t.startsWith("entity/player/wide/"), parts: humanoid("wide"),
   slots: PLAYER_ITEM_TEX.map((tex) => ({ tex })) };
 const PLAYER_SLIM: MobModel = { ...PLAYER_WIDE, defaultTexture: "entity/player/slim/alex", textures: (t) => t.startsWith("entity/player/slim/"), parts: humanoid("slim") };
@@ -179,6 +189,8 @@ const VILLAGER: MobModel = {
 const WITCH: MobModel = {
   tex: [64, 128], rig: "villager", head: "head", defaultTexture: "entity/witch/witch", textures: (t) => t === "entity/witch/witch",
   scale: 0.9375, idle: "witch", legSwing: 0.28,
+  // mc-thunder F1: the splash potion's sprites (mobs/thunder.ts; shown only from a `potion` / `potionThrow` act)
+  slots: [{ tex: "item/splash_potion" }, { tex: "item/potion_overlay" }],
   parts: [
     { name: "head", cubes: [c(0, 0, [-4, -10, -4], [8, 10, 8])], kids: [
       // the hat: brim 10x2x10 just over the crown, then a sway joint on the brim's top centre carrying the tiers
@@ -294,10 +306,45 @@ const VEX: MobModel = {
   ],
 };
 
+/** mc-thunder R3: PiglinModel (1.20.1) for the zombified piglin: PlayerModel (wide, outer layers, no hat layer) with
+ *  the piglin head (10x8x8, snout, two tusks) and the two ears hinged on the head's top sides (+-30 deg, they flap in
+ *  the "piglin" idle). Always holds the golden sword (slot 1, mobs/thunder.ts). Renderer scale 1. */
+const ZOMBIFIED_PIGLIN: MobModel = {
+  tex: [64, 64], rig: "humanoid", head: "head", defaultTexture: "entity/piglin/zombified_piglin",
+  textures: (t) => t === "entity/piglin/zombified_piglin", idle: "piglin",
+  slots: [{ tex: "item/golden_sword" }],
+  parts: humanoid("wide").map((p) => p.name !== "head" ? p : { name: "head", cubes: [
+    c(0, 0, [-5, -8, -4], [10, 8, 8]), c(31, 1, [-2, -4, -5], [4, 4, 1]), c(2, 4, [2, -2, -5], [1, 2, 1]), c(2, 0, [-3, -2, -5], [1, 2, 1])], kids: [
+    { name: "left_ear", at: [4.5, -6, 0], rot: [0, 0, -PI / 6], cubes: [c(51, 6, [0, 0, -2], [1, 5, 4])] },
+    { name: "right_ear", at: [-4.5, -6, 0], rot: [0, 0, PI / 6], cubes: [c(39, 6, [-1, 0, -2], [1, 5, 4])] }] }),
+};
+
+/** mc-villager R1: ZombieVillagerModel (HumanoidModel.createMesh + the villager head, hat, hat rim, nose and robe;
+ *  separate humanoid arms). The skin is entity/zombie_villager/zombie_villager + type + profession overlays (the
+ *  stager stacks them like the villager's). Rig "humanoid" with a zombie_villager default texture, so Mob.tsx gives it
+ *  the zombie's arms forward + bob, zombie acts (hit, bump, giveUp) and the humanoid walk. */
+const ZOMBIE_VILLAGER: MobModel = {
+  tex: [64, 64], rig: "humanoid", head: "head", defaultTexture: "entity/zombie_villager/zombie_villager",
+  textures: (t) => t === "entity/zombie_villager/zombie_villager" || /^entity\/zombie_villager\/(type|profession|profession_level)\//.test(t),
+  parts: [
+    { name: "head", cubes: [c(0, 0, [-4, -10, -4], [8, 10, 8])], kids: [
+      { name: "hat", cubes: [c(32, 0, [-4, -10, -4], [8, 10, 8], { g: 0.51 })], kids: [
+        { name: "hat_rim", rot: [-PI / 2, 0, 0], cubes: [c(30, 47, [-8, -8, -6], [16, 16, 1])] }] },
+      { name: "nose", at: [0, -2, 0], cubes: [c(24, 0, [-1, -1, -6], [2, 4, 2])] },
+    ] },
+    { name: "body", cubes: [c(16, 20, [-4, 0, -3], [8, 12, 6])], kids: [{ name: "jacket", cubes: [c(0, 38, [-4, 0, -3], [8, 20, 6], { g: 0.05 })] }] },
+    { name: "right_arm", at: [-5, 2, 0], cubes: [c(44, 22, [-3, -2, -2], [4, 12, 4])], bend: 4 },
+    { name: "left_arm", at: [5, 2, 0], cubes: [c(44, 22, [-1, -2, -2], [4, 12, 4], { mirror: true })], bend: 4 },
+    { name: "right_leg", at: [-2, 12, 0], cubes: [c(0, 22, [-2, 0, -2], [4, 12, 4])], bend: 6 },
+    { name: "left_leg", at: [2, 12, 0], cubes: [c(0, 22, [-2, 0, -2], [4, 12, 4], { mirror: true })], bend: 6 },
+  ],
+};
+
 /** mob id -> model; player picks wide/slim from the texture path */
 export const MOB_MODELS: Record<string, MobModel> = {
   cow: COW, pig: PIG, sheep: SHEEP, horse: HORSE, creeper: CREEPER, zombie: ZOMBIE, skeleton: SKELETON, villager: VILLAGER, player: PLAYER_WIDE,
   witch: WITCH, chicken: CHICKEN, pillager: PILLAGER, vindicator: VINDICATOR, evoker: EVOKER, ravager: RAVAGER, vex: VEX,
+  zombified_piglin: ZOMBIFIED_PIGLIN, zombie_villager: ZOMBIE_VILLAGER,
 };
 /** the texture of a model slot by its key (undefined when the set was staged without it) */
 export const slotIndex = (model: MobModel, key: string) => (model.slots ?? []).findIndex((s) => s.tex === key);

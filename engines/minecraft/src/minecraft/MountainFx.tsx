@@ -13,7 +13,7 @@
 import React, { useMemo } from "react";
 import * as THREE from "three";
 import { KEY_FPS, keyNoise, useMcFrame } from "./mcTime";
-import { keyed, keysAt } from "./direction";
+import { camAt, keyed, keysAt, type ShotDirection } from "./direction";
 import type { LoadedWorld } from "./VoxelWorld";
 import type { CBlock, CellOutlineSpec, DustSpec, GravelSpec, HeatTintSpec, HeaveSpec, LavaColumnSpec, LidSpec, MeltSpec, MineSpec, MountainFxDir, ShimmerSpec, SteamSpec, TraceSpec, TreadLinesSpec, TreadTextSpec } from "./types";
 import { Motes, blockAt, blockColor, popScale, protoOf, type Mote, type WaveSpec, type WorldMap } from "./Build";
@@ -553,13 +553,26 @@ const bentAt = (P: ReturnType<typeof poly>, j: number) => {
   const u = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), v = new THREE.Vector3(c[0] - b[0], c[1] - b[1], c[2] - b[2]).normalize();
   return u.dot(v) < 0.99;
 };
-const Trace: React.FC<{ s: TraceSpec }> = ({ s }) => {
+/** mc-villager R13 `px`: the route's world width for a screen width of px picture pixels (of 1920 high) at point p
+ *  (its depth in front of this frame's directed camera); null = no camera keys */
+const pxWidth = (d: ShotDirection | undefined, frame: number, px: number) => {
+  const c = d?.cam?.length ? camAt(d, frame) : null;
+  if (!c) return null;
+  const f = new THREE.Vector3(c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]).normalize();
+  const t = Math.tan((c.fov * Math.PI) / 360) * 2 / 1920 * px;
+  return (p: V3) => Math.max(0.02, t * Math.max(0.3, (p[0] - c.pos[0]) * f.x + (p[1] - c.pos[1]) * f.y + (p[2] - c.pos[2]) * f.z));
+};
+const Trace: React.FC<{ s: TraceSpec; d?: ShotDirection }> = ({ s, d }) => {
   const frame = useMcFrame();
   const P = useMemo(() => poly(s.path), [s.path]);
   const k = smooth((frame - s.f0) / Math.max(1, s.f1 - s.f0));
   const fade = s.out !== undefined ? 1 - smooth((frame - s.out) / 10) : 1;
   if (k <= 0 || fade <= 0.01) return null;
-  const D = P.len * k, w = s.width ?? 0.18, xray = s.xray ?? true;
+  const D = P.len * k, xray = s.xray ?? true;
+  // R13: with `px` the glow is px picture pixels wide wherever the camera is (a map route seen from 7 or 1,200 up)
+  const pw = s.px ? pxWidth(d, frame, s.px / 1.8) : null;
+  const w0 = s.width ?? 0.18;
+  let w = pw ? pw(polyAt(P, D * 0.5).p) : w0;
   // a given colour tints the core too (a red-orange route reads red-orange, not cream)
   const glow = new THREE.Color(s.color ?? "#ffd27a"), core = s.color ? new THREE.Color(s.color).lerp(new THREE.Color("#fff6dc"), 0.45) : new THREE.Color("#fff6dc");
   const items: { p: V3; q?: THREE.Quaternion; s: V3; c: THREE.Color }[] = [];
@@ -567,6 +580,7 @@ const Trace: React.FC<{ s: TraceSpec }> = ({ s }) => {
     const a0 = P.cum[i - 1], a1 = Math.min(P.cum[i], D);
     if (a1 <= a0) break;
     const A = polyAt(P, a0 + 1e-4), B = polyAt(P, a1 - 1e-4), L = a1 - a0;
+    if (pw) w = pw([(A.p[0] + B.p[0]) / 2, (A.p[1] + B.p[1]) / 2, (A.p[2] + B.p[2]) / 2]);
     // a joint only overlaps (ends stretched to close the corner, a joint glow) where the route bends: a straight run
     // of short segments would stack additive light into bright bars at every joint
     const e0 = bentAt(P, i - 1) ? 1 : 0, e1 = bentAt(P, i) && a1 >= P.cum[i] ? 1 : 0;
@@ -581,6 +595,7 @@ const Trace: React.FC<{ s: TraceSpec }> = ({ s }) => {
   }
   if (k < 1) {
     const h = polyAt(P, D);
+    if (pw) w = pw(h.p);
     // the head: a bright bead; a wide route keeps it a bead (not a big lit cube)
     const hc = Math.min(w * 3, w + 0.5), hg = Math.min(w * 6, w * 1.8 + 1);
     items.push({ p: h.p, s: [hc, hc, hc], c: core.clone().multiplyScalar(1.8 * fade) });
@@ -724,7 +739,7 @@ export const MountainLayers: React.FC<{ d: MountainFxDir; lw: LoadedWorld; world
     {d.heaves?.map((s, i) => <Heave key={`hv${i}`} s={s} lw={lw} worlds={worlds} fx={fx} hi={i} />)}
     {d.treadTexts?.map((s, i) => <TextOne key={`tt${i}`} s={{ ...s, face: "+z" }} plane={treadPlane(s.top)} />)}
     {d.treadLines?.map((s, i) => <TreadLines key={`tl${i}`} s={s} />)}
-    {d.traces?.map((s, i) => <Trace key={`tr${i}`} s={s} />)}
+    {d.traces?.map((s, i) => <Trace key={`tr${i}`} s={s} d={d as unknown as ShotDirection} />)}
     {d.heatTints?.map((s, i) => <HeatTint key={`ht${i}`} s={s} lw={lw} exclude={exclude} ti={i} />)}
     {d.cellOutlines?.map((s, i) => <CellOutlines key={`co${i}`} s={s} />)}
     {d.gravels?.map((s, i) => <Gravel key={`gr${i}`} s={s} gi={i} />)}

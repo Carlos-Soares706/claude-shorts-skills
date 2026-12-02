@@ -2,11 +2,14 @@
 // e.g. villager base + biome clothes + profession), the walk cycle and idle motion from the game's own formulas,
 // and a head that turns toward a look target.
 import React, { useLayoutEffect, useMemo, useRef } from "react";
+import { gaitAmt, VAN_RUN, VAN_WALK } from "../direction";
 import * as THREE from "three";
+import { POTION_KEY, POTION_OVERLAY, potionTex } from "../props/PotionItem";
 import { CROSSBOW_TEX, PLAYER_ITEM_TEX, slotIndex, type Cube, type MobModel, type Part } from "./models";
 import { geometryOf, skinMaterial, depthMaterial } from "./boxMesh";
 import { actOffsets, type Act, type ActOffsets } from "./acts";
 import { mobLife, type BodySize } from "./life";
+import { headShakeYaw, zombieLurch } from "./villager";
 import { Puffs } from "./Puffs";
 import { raidState, poseRaid, lookAngles, type RaidDefaults, type RaidState, type RootPose } from "./raid";
 import { DISPLAY, displayed, handFrame, setDisplay, shieldItem, spriteItem } from "../props/HandItems";
@@ -14,6 +17,10 @@ import { headBanner, ominousBannerTexture } from "../props/Banner";
 import { glowOutline } from "../GlowOutline";
 import { itw2State, peekGlow } from "./itw2";
 import { NameTag } from "../NameTag";
+import { useThree } from "@react-three/fiber";
+import { chickState, ghostLook } from "./chick";
+import { buildThunder, piglinIdle, syncThunder } from "./thunder";
+import { BLOCK_DISPLAY, blockItem, isBlockItem } from "../props/BlockItem";
 
 /** the joint of a bending part: mid turns half, low the full angle (about the part's x axis) */
 export type Bend = { mid: THREE.Bone; low: THREE.Bone; at: number };
@@ -91,7 +98,10 @@ export const stackSkins = (texs: THREE.Texture[]): THREE.Texture => {
 
 export type MobAction = "idle" | "walk" | "run";
 export type MobPose = { age: number; action: MobAction; seed: number; look: THREE.Vector3 | null; /** bow draw 0..1 */ aim?: number;
-  /** acting beats (tap, wave, talk ...) and the video frame they are keyed on */ acts?: Act[]; frame?: number };
+  /** acting beats (tap, wave, talk ...) and the video frame they are keyed on */ acts?: Act[]; frame?: number;
+  /** how much of the chicken's own idle peck / ruffle to keep (mc-chickenfall acts quiet it, default 1) */ idleK?: number;
+  /** gaitSync: leg phase from the distance walked (replaces the time-based cycle) and the ground speed */ stride?: number; speed?: number;
+  /** dir.motion "vanilla": the game's straight-limbed swing and idle (types.ts ThunderFxDir.motion) */ vanilla?: boolean };
 
 const clamp = (v: number, a: number) => Math.max(-a, Math.min(a, v));
 const isZombie = (model: MobModel) => model.rig === "humanoid" && model.defaultTexture.startsWith("entity/zombie");
@@ -100,16 +110,27 @@ const isZombie = (model: MobModel) => model.rig === "humanoid" && model.defaultT
 export const mobActs = (model: MobModel, parts: Map<string, THREE.Group>, at: THREE.Vector3, yawRad: number, acts: Act[] | undefined, frame: number) =>
   model.rig === "humanoid" ? actOffsets(acts, frame, at, yawRad, parts.get("right_arm")?.position.y ?? 2, isZombie(model)) : null;
 
+/** motion "vanilla" idle head: like a mob's random look-around, it turns to a new spot every ~2.5 s (about a third of
+ *  them straight ahead), gets there in ~0.4 s and holds still (yaw, pitch in rad) */
+const glance = (age: number, seed: number): [number, number] => {
+  const H = 50, t = age + seed * 37, i = Math.floor(t / H), u = Math.min(1, (t - i * H) / 8), k = u * u * (3 - 2 * u);
+  const r = (n: number, j: number) => { const x = Math.sin(n * 12.9898 + seed * 78.233 + j * 4.1) * 43758.5453; return x - Math.floor(x); };
+  const at = (n: number): [number, number] => (r(n, 0) < 0.35 ? [0, 0] : [(r(n, 1) * 2 - 1) * 0.6, (r(n, 2) * 2 - 1) * 0.12 - 0.02]);
+  const a = at(i - 1), b = at(i);
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+};
+
 /** the head's yaw / pitch (rad, relative to the body) this moment: the look target or a slow look-around, the acting
  *  look (lookCam, punch) blended over it, the acting head offsets on top */
 export const headAngles = (model: MobModel, at: THREE.Vector3, yawRad: number, pose: MobPose, ac: ActOffsets | null): [number, number] => {
   const { age, seed } = pose;
   let yaw = Math.sin(age * 0.021 + seed) * 0.35, pitch = Math.sin(age * 0.033 + seed * 2) * 0.1;
+  if (pose.vanilla) [yaw, pitch] = glance(age, seed);
   if (pose.look) {
     const base = model.parts.find((p) => p.name === model.head)?.at ?? [0, 0, 0];
     const eye = new THREE.Vector3(base[0] / 16, 1.5 - base[1] / 16, -base[2] / 16).applyAxisAngle(new THREE.Vector3(0, 1, 0), yawRad).add(at);
     const d = pose.look.clone().sub(eye).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yawRad);
-    yaw = Math.atan2(d.x, d.z) + Math.sin(age * 0.05 + seed) * 0.03;
+    yaw = Math.atan2(d.x, d.z) + (pose.vanilla ? 0 : Math.sin(age * 0.05 + seed) * 0.03);
     pitch = -Math.atan2(d.y, Math.hypot(d.x, d.z));
   }
   if (ac?.look) { const w = ac.look.w; yaw += (ac.look.yaw - yaw) * w; pitch += (ac.look.pitch - pitch) * w; }
@@ -127,7 +148,10 @@ export const poseMob = (model: MobModel, parts: Map<string, THREE.Group>, at: TH
   const { age, seed } = pose;
   const run = pose.action === "run", walk = pose.action === "walk" || run;
   // walk ~35 deg leg swing (a stroll; 0.75 read as a scissor split); run: a faster, longer sprint stride
-  const ls = run ? age * 0.85 : walk ? age * 0.55 : 0, amt = run ? 0.82 : walk ? 0.42 : 0;
+  const synced = walk && pose.stride !== undefined, van = !!pose.vanilla;
+  // vanilla: the game's limb phase runs at the swing amount per tick
+  const ls = synced ? pose.stride! : van ? age * (run ? VAN_RUN : VAN_WALK) * (walk ? 1 : 0) : run ? age * 0.85 : walk ? age * 0.55 : 0;
+  const amt = synced ? gaitAmt(pose.speed ?? 0, run, van) : van ? (run ? VAN_RUN : walk ? VAN_WALK : 0) : run ? 0.82 : walk ? 0.42 : 0;
   const rx = (n: string, v: number) => { const g = parts.get(n); if (g) g.rotation.x += v; };
   const ry = (n: string, v: number) => { const g = parts.get(n); if (g) g.rotation.y += v; };
   const rz = (n: string, v: number) => { const g = parts.get(n); if (g) g.rotation.z += v; };
@@ -155,8 +179,9 @@ export const poseMob = (model: MobModel, parts: Map<string, THREE.Group>, at: TH
       rx("right_leg", ac.rLeg[0]); ry("right_leg", ac.rLeg[1]); rz("right_leg", ac.rLeg[2]);
       rx("left_leg", ac.lLeg[0]); ry("left_leg", ac.lLeg[1]); rz("left_leg", ac.lLeg[2]);
     }
-    bend("right_leg", (0.04 + 0.8 * walkK * Math.max(0, sw)) * legK + (ac?.rKn ?? 0));
-    bend("left_leg", (0.04 + 0.8 * walkK * Math.max(0, -sw)) * legK + (ac?.lKn ?? 0));
+    // vanilla: straight legs (only an act bends a knee)
+    bend("right_leg", (van ? 0 : (0.04 + 0.8 * walkK * Math.max(0, sw)) * legK) + (ac?.rKn ?? 0));
+    bend("left_leg", (van ? 0 : (0.04 + 0.8 * walkK * Math.max(0, -sw)) * legK) + (ac?.lKn ?? 0));
   }
   if (model.rig === "humanoid") {
     const bobZ = Math.cos(age * 0.09) * 0.05 + 0.05, bobX = Math.sin(age * 0.067) * 0.05;
@@ -170,14 +195,14 @@ export const poseMob = (model: MobModel, parts: Map<string, THREE.Group>, at: TH
       const k = pose.aim ?? 0;
       const rK = 1 - Math.min(1, ac?.rW ?? 0), lK = 1 - Math.min(1, ac?.lW ?? 0);
       // run: arms pump harder, elbows bent
-      const pump = run ? 1.25 : 1;
+      const pump = run && !van ? 1.25 : 1;
       rx("right_arm", ((anti * amt * pump + bobX) * (1 - k) - 1.5 * k) * rK); rx("left_arm", ((swing * amt * pump - bobX) * (1 - k) - 1.5 * k) * lK);
       ry("right_arm", -0.1 * k * rK); ry("left_arm", 0.5 * k * lK);
       rz("right_arm", bobZ * (0.4 + 0.6 * rK)); rz("left_arm", -bobZ * (0.4 + 0.6 * lK));
       // elbows: a relaxed bend that breathes, more as the arm swings forward on a walk, straight when aiming
       const runE = run ? -0.75 : 0, wE = run ? 0.25 : 0.5;
-      const eR = (-0.14 + runE - 0.05 * Math.sin(age * 0.067 + seed) - wE * walkK * Math.max(0, -anti)) * (1 - k);
-      const eL = (-0.14 + runE - 0.05 * Math.sin(age * 0.061 + seed * 1.3) - wE * walkK * Math.max(0, -swing)) * (1 - k);
+      const eR = van ? 0 : (-0.14 + runE - 0.05 * Math.sin(age * 0.067 + seed) - wE * walkK * Math.max(0, -anti)) * (1 - k);
+      const eL = van ? 0 : (-0.14 + runE - 0.05 * Math.sin(age * 0.061 + seed * 1.3) - wE * walkK * Math.max(0, -swing)) * (1 - k);
       bend("right_arm", eR * rK + (ac?.rE ?? 0)); bend("left_arm", eL * lK + (ac?.lE ?? 0));
       if (ac) {
         rx("right_arm", ac.r[0]); ry("right_arm", ac.r[1]); rz("right_arm", ac.r[2]);
@@ -191,9 +216,17 @@ export const poseMob = (model: MobModel, parts: Map<string, THREE.Group>, at: TH
     const [yaw, pitch] = headAngles(model, at, yawRad, pose, model.rig === "humanoid" ? ac : null);
     head.rotation.y += -yaw;
     head.rotation.x += pitch;
+    if (model.rig === "humanoid" && ac?.headRoll) head.rotation.z += ac.headRoll;
+    // mc-villager R5 headShake (any rig) + R1 the zombie villager's lurch
+    head.rotation.y += headShakeYaw(pose.acts, pose.frame ?? 0);
+    if (model.defaultTexture === "entity/zombie_villager/zombie_villager") {
+      const [roll, pitch] = zombieLurch(pose.age, pose.action !== "idle");
+      head.rotation.z += roll; head.rotation.x += pitch;
+    }
   }
   if (model.idle === "witch") witchIdle(model, parts, at, yawRad, pose);
   if (model.idle === "chicken") chickenIdle(parts, pose);
+  if (model.idle === "piglin") piglinIdle(parts, pose);
 };
 
 /** a chicken's idle on the quadruped rig: a quick head bob, a peck at the ground now and then (seeded), a wing ruffle,
@@ -205,9 +238,9 @@ const chickenIdle = (parts: Map<string, THREE.Group>, pose: MobPose) => {
     // peck: a 9-tick dip every ~70 ticks (phase per bird), two quick jabs; between pecks a jerky little bob
     const u = (a + Math.abs(s) * 53) % 70, peck = u < 9 ? Math.sin((u / 9) * Math.PI) * (1 + 0.25 * Math.sin(u * 1.4)) : 0;
     // (rotation only: poseMob resets rotations each frame, not positions)
-    head.rotation.x += (walk ? 0.12 * Math.sin(a * 0.7) : 0.85 * peck) + Math.round(Math.sin(a * 0.21 + s) * 2) * 0.05;
+    head.rotation.x += ((walk ? 0.12 * Math.sin(a * 0.7) : 0.85 * peck) + Math.round(Math.sin(a * 0.21 + s) * 2) * 0.05) * (pose.idleK ?? 1);
   }
-  const v = (a + Math.abs(s) * 31) % 110, ruffle = v < 7 ? Math.sin((v / 7) * Math.PI) * 0.35 : 0;
+  const v = (a + Math.abs(s) * 31) % 110, ruffle = v < 7 ? Math.sin((v / 7) * Math.PI) * 0.35 * (pose.idleK ?? 1) : 0;
   const flap = walk ? 0.25 + 0.25 * Math.sin(a * (pose.action === "run" ? 1.6 : 0.9)) : ruffle;
   const rw = parts.get("right_wing"), lw = parts.get("left_wing");
   if (rw) rw.rotation.z += flap;
@@ -359,10 +392,12 @@ const buildHands = (model: MobModel, parts: Map<string, THREE.Group>, slots: THR
   }
   if (model.rig === "humanoid") {
     for (const k of PLAYER_ITEM_TEX) {
-      const t = tex(k);
+      if (k === POTION_OVERLAY) continue;   // mc-villager B1: only drawn under the bottle
+      const t = k === POTION_KEY ? potionTex(tex(k), tex(POTION_OVERLAY)) : tex(k);
       if (!t) continue;
       for (const side of ["r", "l"] as const) {
         if (k.includes("shield")) { if (side === "l") add(k, side, shieldItem(t), DISPLAY.shieldL); }
+        else if (isBlockItem(k)) add(k, side, blockItem(k, t)!, BLOCK_DISPLAY[k]);
         else add(k, side, spriteItem(t), /(sword|pickaxe)$/.test(k) ? DISPLAY.handheld : DISPLAY.generated);
       }
     }
@@ -374,10 +409,10 @@ const buildHands = (model: MobModel, parts: Map<string, THREE.Group>, slots: THR
 };
 /** a body on its own root (bed): its feet point under the hip (as drawn), its yaw, and `up(p)`: a world point turned
  *  back by the body's pitch / roll about the hip, so a look solved for an upright body at `feet` lands right */
-const ownFrame = (root: RootPose, scale: number, yaw: number, roll: number) => {
+const ownFrame = (root: RootPose, scale: number, yaw: number, roll: number, bank = 0) => {
   const hipY = 0.75 * scale, Y = new THREE.Vector3(0, 1, 0);
   const feet = new THREE.Vector3(root.hip[0], root.hip[1] - hipY, root.hip[2]);
-  const inv = new THREE.Quaternion().setFromEuler(new THREE.Euler(root.pitch, 0, roll)).invert();
+  const inv = new THREE.Quaternion().setFromEuler(new THREE.Euler(root.pitch, bank, roll)).invert();
   const up = (p: THREE.Vector3) => {
     const v = p.clone().sub(feet).applyAxisAngle(Y, -yaw);
     v.y -= hipY; v.applyQuaternion(inv); v.y += hipY;
@@ -387,7 +422,7 @@ const ownFrame = (root: RootPose, scale: number, yaw: number, roll: number) => {
 };
 /** the eye point (world) the raid looks aim from */
 const eyeOf = (model: MobModel, at: THREE.Vector3, yawRad: number, s: number) => {
-  const [h, f] = model.rig === "ravager" ? [1.6, 1.1] : model.rig === "vex" ? [0.6, 0] : [1.75, 0];
+  const [h, f] = model.rig === "ravager" ? [1.6, 1.1] : model.rig === "vex" ? [0.6, 0] : model.idle === "chicken" ? [0.62, 0.25] : [1.75, 0];
   return new THREE.Vector3(Math.sin(yawRad) * f * s, h * s, Math.cos(yawRad) * f * s).add(at);
 };
 
@@ -414,7 +449,9 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
       }
     }
     const hands = buildHands(model, b.parts, slots, tex[0]);
-    return { ...b, digits, size, hands };
+    // mc-thunder: the piglin's sword, the charged creeper's swirl shell
+    const thunder = buildThunder(model, b.parts, slots);
+    return { ...b, digits, size, hands, thunder };
   }, [model, skin, slots]);
   const yawRad = (-facing * Math.PI) / 180;
   const atV = useMemo(() => new THREE.Vector3(...at), [at]);
@@ -428,13 +465,17 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
   const rs: RaidState = raidState(model, pose.acts, frame, pose.age, pose.seed, at, yawRad, bs0, raid);
   // itw-02: tumble (a body off its path), sneeze dust, the see-through peek glow (mobs/itw2.ts)
   const i2 = itw2State(pose.acts, frame, bs0);
+  // mc-chickenfall: the fall rig's body, head snaps, chicken acting, the far read and the ghost look (mobs/chick.ts)
+  const ck = chickState(pose.acts, frame, at, yawRad, bs0, pose.seed, model.rig === "humanoid", model.idle === "chicken" ? 0.62 : model.rig === "humanoid" ? 1.62 : built.size.h * 0.85);
   // whole-body motion: the acting body offsets, a sprint lean and bob, and an idle sway / breath (never frozen); a
   // baby's acting drops and steps are its own size (a sitting baby sits on the floor)
-  const acBody = ac?.body ? (baby ? { ...ac.body, dy: ac.body.dy * bs0, fwd: ac.body.fwd * bs0 } : ac.body) : {};
-  const body = { dy: 0, pitch: 0, roll: 0, yaw: 0, fwd: 0, ...acBody };
+  const acBody = ac?.body ? (baby ? { ...ac.body, dy: ac.body.dy * bs0, fwd: ac.body.fwd * bs0, lat: (ac.body.lat ?? 0) * bs0 } : ac.body) : {};
+  const body = { dy: 0, pitch: 0, roll: 0, yaw: 0, fwd: 0, lat: 0, ...acBody };
+  body.yaw += ck.yaw; body.fwd += ck.fwd * bs0;
   if (model.rig === "humanoid") {
     const a = pose.age, sd = pose.seed;
-    if (pose.action === "run") { const ph = a * 0.85 * 0.6662; body.pitch += 0.22; body.dy += 0.05 * Math.abs(Math.sin(ph)); body.roll += 0.04 * Math.sin(ph); }
+    if (pose.vanilla) { /* the game: body upright, no sprint lean or bob, no idle sway */ }
+    else if (pose.action === "run") { const ph = a * 0.85 * 0.6662; body.pitch += 0.22; body.dy += 0.05 * Math.abs(Math.sin(ph)); body.roll += 0.04 * Math.sin(ph); }
     else if (pose.action === "idle") { body.roll += Math.sin(a * 0.04 + sd) * 0.018; body.dy += Math.sin(a * 0.13 + sd) * 0.004; body.pitch += Math.sin(a * 0.13 + sd + 1) * 0.008; }
   } else if (model.idle === "witch" && pose.action === "idle") {
     // a witch's weight shift and breath (the villager rig has no body idle of its own)
@@ -443,13 +484,15 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
   }
   body.dy += rs.body.dy; body.pitch += rs.body.pitch; body.roll += rs.body.roll; body.yaw += rs.body.yaw; body.fwd += rs.body.fwd;
   if (life) { body.dy += life.hop; body.pitch -= life.recoil; }
-  const root = rs.root ?? i2.root;
+  const root = rs.root ?? i2.root ?? ck.root;
+  const bank = root && root === ck.root ? ck.root.bank : 0;
   // pose before this frame renders (layout effect: same commit as the frame)
   useLayoutEffect(() => {
     // a body placed by its own root (bed): the head looks from that body as drawn (feet under its hip, its yaw, the
     // look target turned back by its pitch / roll), never from the path keys, and the legs do not walk
-    const own = root?.own ? ownFrame(root, bs0 * (life?.scale ?? 1), root.yaw ?? yawRad + body.yaw, body.roll * 0.3) : null;
-    const lookPose: MobPose = own ? { ...pose, action: "idle", look: pose.look ? own.up(pose.look) : null } : pose;
+    const own = root?.own ? ownFrame(root, bs0 * (life?.scale ?? 1), root.yaw ?? yawRad + body.yaw, body.roll * 0.3, bank) : null;
+    const lookPose0: MobPose = own ? { ...pose, action: "idle", look: pose.look ? own.up(pose.look) : null } : pose;
+    const lookPose: MobPose = ck.idleK < 1 ? { ...lookPose0, idleK: ck.idleK } : lookPose0;
     poseMob(model, built.parts, own?.feet ?? atV, own?.yaw ?? yawRad, lookPose, ac, root ? -root.legRel : body.pitch);
     const headG = built.parts.get(model.head), hb = headG?.userData.base as THREE.Euler | undefined;
     // a raid look (aim, swing, bite, cast at a target) blended over the head's own look
@@ -458,6 +501,19 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
       const [ty, tpch] = lookAngles(eyeOf(model, own?.feet ?? atV, own?.yaw ?? yawRad, bs0), own?.yaw ?? yawRad + body.yaw, lookAt), w = Math.min(1, rs.look.w);
       const cy = -(headG.rotation.y - hb.y), cp = headG.rotation.x - hb.x;
       headG.rotation.y = hb.y - (cy + (clamp(ty, 1.1) - cy) * w); headG.rotation.x = hb.x + cp + (clamp(tpch, 0.7) - cp) * w;
+    }
+    // mc-chickenfall: a head snap (same blend), then the chicken's own acting (wings, peck) on top
+    if (headG && hb && ck.look && ck.look.w > 0) {
+      const lookAt = own ? (own.up(new THREE.Vector3(...ck.look.at)).toArray() as [number, number, number]) : ck.look.at;
+      const [ty, tpch] = lookAngles(eyeOf(model, own?.feet ?? atV, own?.yaw ?? yawRad + body.yaw, bs0), own?.yaw ?? yawRad + body.yaw, lookAt), w = Math.min(1, ck.look.w);
+      const cy = -(headG.rotation.y - hb.y), cp = headG.rotation.x - hb.x;
+      headG.rotation.y = hb.y - (cy + (clamp(ty, 1.15) - cy) * w); headG.rotation.x = hb.x + cp + (clamp(tpch, 0.8) - cp) * w;
+    }
+    if (model.idle === "chicken") {
+      if (headG) headG.rotation.x += ck.headX;
+      const rw = built.parts.get("right_wing"), lw = built.parts.get("left_wing");
+      if (rw) rw.rotation.z += ck.wing;
+      if (lw) lw.rotation.z -= ck.wing;
     }
     // lying down: the head mostly rests
     if (headG && hb && root && root.lie > 0) { const d = 1 - 0.75 * root.lie; headG.rotation.y = hb.y + (headG.rotation.y - hb.y) * d; headG.rotation.x = hb.x + (headG.rotation.x - hb.x) * d; }
@@ -557,7 +613,7 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
     // (a body on its own root, the tumble: its drawn pitch and yaw)
     const tp = root ? root.pitch : ((tilt?.[0] ?? 0) * Math.PI) / 180 + body.pitch, tr = root ? body.roll * 0.3 : ((tilt?.[1] ?? 0) * Math.PI) / 180 + body.roll;
     const world = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, root?.yaw ?? yawRad + body.yaw, 0))
-      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tp, 0, tr)))
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tp, bank, tr)))
       .multiply(built.root.quaternion).multiply(q);
     // wanted: upright, turned 35 deg off the mob's forward, tipped forward about the mob's side axis (uniform scales
     // do not change the rotation)
@@ -568,7 +624,7 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
   });
   // the fuse flash: every material glows white (the game's white overlay), off again between flashes; the hurt
   // overlay pulls every skin toward red; a spawning mob fades in (transparent only while it fades)
-  const red = life?.red ?? 0, opacity = (life?.opacity ?? 1) * rs.opacity;
+  const red = life?.red ?? 0, opacity = (life?.opacity ?? 1) * rs.opacity * (ck.ghost ? 1 - Math.min(1, ck.ghost.w) : 1);
   const wool = rs.wool, charging = rs.vexCharge > 0.5;
   useLayoutEffect(() => {
     const w = white ?? 0;
@@ -600,26 +656,58 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
   const [shx, shz] = life?.shove ?? [0, 0], cy = Math.cos(yawRad), sy = Math.sin(yawRad);
   const ox = shx * cy + shz * sy, oz = -shx * sy + shz * cy;
   const pos: [number, number, number] = root ? [root.hip[0], root.hip[1] - hip * bs * ls, root.hip[2]]
-    : [at[0] + ox + Math.sin(yawRad) * body.fwd, at[1] + body.dy, at[2] + oz + Math.cos(yawRad) * body.fwd];
+    : [at[0] + ox + Math.sin(yawRad) * body.fwd + cy * body.lat, at[1] + body.dy, at[2] + oz + Math.cos(yawRad) * body.fwd - sy * body.lat];
   const yawOut = root?.yaw ?? yawRad + body.yaw;
   // landing squash about the floor under the hips (throw, jump out of bed)
   const q = root?.squash ?? 0, sq: [number, number, number] = [1 + 0.1 * q, 1 - 0.18 * q, 1 + 0.1 * q];
   const sqAt: [number, number, number] = root ? [root.hip[0], root.floor, root.hip[2]] : [0, 0, 0];
-  const rear = rs.rear ?? { pitch: 0, py: 0, pz: 0 };
+  // (a chicken's peck / lunge tilts it forward about its front toes)
+  const rear = rs.rear ?? (ck.tilt ? { pitch: ck.tilt, py: 0, pz: 0.12 } : { pitch: 0, py: 0, pz: 0 });
   const shown = life ? life.visible : true;
   // the name tag: above the banner on a captain, else the game's height + 0.5
-  const tagY = rs.captain && built.hands.banner ? 3.7 * bs + 0.25 : root ? 0.9 : built.size.h * bs + 0.5;
+  const far = ck.far;
+  const tagY = rs.captain && built.hands.banner ? 3.7 * bs + 0.25 : root ? 0.9 : far && far.tagPx ? built.size.h * bs : built.size.h * bs + 0.5;
   const tagAt: [number, number, number] = root ? [root.hip[0], root.hip[1] + tagY, root.hip[2]] : [pos[0], pos[1] + tagY, pos[2]];
   const light = (pose.acts ?? []).some((a) => a.kind === "drink" || a.kind === "totem");
   // death roll about the body's side edge on the floor (so it lies ON the floor, not half through it)
   const side = life?.rollSide ?? -1, pivX = side * built.size.hw, rollZ = -side * (life?.roll ?? 0);
+  // mc-chickenfall far read: the whole mob (and its tag) scaled about its centre so it is at least minPx tall on
+  // screen, or moved to a screen point `dist` in front of the lens (the camera is posed earlier in the same commit)
+  const { camera } = useThree();
+  const farG = useRef<THREE.Group>(null);
+  const farC = [pos[0], pos[1] + (built.size.h * bs * ls) / 2, pos[2]];
+  useLayoutEffect(() => {
+    const g = farG.current;
+    if (!g) return;
+    const pc = camera as THREE.PerspectiveCamera;
+    if (!far || far.w <= 0 || !pc.isPerspectiveCamera) { g.position.set(0, 0, 0); g.scale.setScalar(1); return; }
+    const C = new THREE.Vector3(...farC), cp = pc.position.clone(), q = pc.quaternion;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q), right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    const th = Math.tan((pc.fov * Math.PI) / 360);
+    let T = C, d = Math.max(0.5, C.clone().sub(cp).dot(fwd));
+    if (far.screen) {
+      d = far.dist;
+      const nx = (2 * far.screen[0]) / 100 - 1, ny = 1 - (2 * far.screen[1]) / 100;
+      T = cp.clone().addScaledVector(fwd, d).addScaledVector(right, nx * d * th * pc.aspect).addScaledVector(up, ny * d * th);
+    }
+    const wpp = (2 * d * th) / 1920, hh = built.size.h * bs * ls;
+    const sc = Math.max(1, far.minPx > 0 ? (far.minPx * wpp) / hh : 1), w = Math.min(1, far.w);
+    const s1 = 1 + (sc - 1) * w;
+    // X -> s1 * X + P, with the centre landing on C + w (T - C)
+    const P = C.clone().addScaledVector(T.clone().sub(C), w).sub(C.clone().multiplyScalar(s1));
+    g.position.copy(P); g.scale.setScalar(s1); g.updateMatrixWorld();
+  });
+  // the ghost look (pale, see-through, front faces only)
+  useLayoutEffect(() => { ghostLook(built.root, ck.ghost); });
+  // mc-thunder R4: the charged swirl (scroll, pulse)
+  useLayoutEffect(() => { syncThunder(built.thunder, pose.acts, frame, pose.age); });
   return (
-    <>
+    <group ref={farG}>
       <group position={sqAt} scale={sq}><group position={[-sqAt[0], -sqAt[1], -sqAt[2]]}>
         <group ref={outer} position={pos} rotation={[0, yawOut, 0]} scale={sc} visible={shown}>
           <group position={[0, rear.py, rear.pz]} rotation={[rear.pitch, 0, 0]}><group position={[0, -rear.py, -rear.pz]}>
             <group position={[pivX, 0, 0]} rotation={[0, 0, rollZ]}><group position={[-pivX, 0, 0]}>
-              <group position={[0, hip, 0]} rotation={[tp, 0, tr]}><group position={[0, -hip, 0]}><group visible={!raid?.pov}><primitive object={built.root} /></group></group></group>
+              <group position={[0, hip, 0]} rotation={[tp, bank, tr]}><group position={[0, -hip, 0]}><group visible={!raid?.pov}><primitive object={built.root} /></group></group></group>
             </group></group>
           </group></group>
           {light && <pointLight position={[0, 1.75, 0.55]} color={rs.totem > rs.faceLight ? "#ffd75a" : "#a54cff"} intensity={2.6 * Math.max(rs.faceLight, rs.totem)} distance={3} decay={1.6} />}
@@ -631,7 +719,8 @@ export const Mob: React.FC<MobProps> = ({ model, skin, slots, at, facing, baby, 
       {(rs.motes.length > 0 || i2.motes.length > 0) && (
         <group position={pos} rotation={[0, yawOut, 0]} scale={bs}><Puffs puffs={i2.motes.length ? [...rs.motes, ...i2.motes] : rs.motes} /></group>
       )}
-      {rs.tag && shown && !raid?.pov && <NameTag text={rs.tag.text} size={rs.tag.size} opacity={Math.min(1, rs.tag.k)} at={tagAt} />}
-    </>
+      {rs.tag && shown && !raid?.pov && <NameTag text={rs.tag.text} size={rs.tag.size} opacity={Math.min(1, rs.tag.k)} at={tagAt}
+        px={far && far.tagPx ? far.tagPx : undefined} gapPx={far && far.tagPx ? 8 : 0} />}
+    </group>
   );
 };

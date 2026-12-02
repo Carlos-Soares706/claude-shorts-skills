@@ -56,6 +56,35 @@ If a frame is all black, the post-processing packages were upgraded: keep the ex
 
 `demo/build_demo.py` is a complete small example of all of the above. Start a new story by copying it.
 
+### A full short: `projects/<slug>/` + mcshort
+
+For a whole short, the `minecraft-story` skill keeps each story in `projects/<slug>/` (SCRIPT, SHOTLIST, STORYBOARD,
+`sets/*.voxel.json`, `anim/`, `audio/vo.wav` + `audio/words.json`) and builds it with the shared library in
+`scripts/mcshort`. Nothing is copied into a project. Each tool prints its own usage with `-h` or in its docstring.
+
+| Step | Command |
+|---|---|
+| New project from SHOTLIST.md (project.json, sections, hooks, the Root.tsx lines to paste) | `python scripts/mcshort/new_project.py <slug>` |
+| Shotlist timing check | `python scripts/mcshort/check_shotlist.py <slug>` |
+| Sets: staged vs source, stale check | `python scripts/mccheck/sets.py <slug>` |
+| Blocking from `anim/autokey.json` | `python scripts/mcshort/autokey.py <slug> [sids]` |
+| Build one or more sections (+ the gate) | `python scripts/mcshort/build.py <slug> [2,3] [--base key-2]` |
+| Key stills + contact sheet | `python scripts/mcshort/keys.py frames <slug> <base>`, `node scripts/mcshort/render_key.mjs <slug> <base>`, `python scripts/mcshort/keys.py sheet <slug> <base>` |
+| Storyboard board | `python scripts/mcshort/keys.py board <slug>` then `boardsheet` |
+| SFX from the `## Cues` table in `audio/SOUND_PLAN.md` | `python scripts/mcsound/cues.py <slug> --check`, then without `--check` |
+| Final 2K 60 fps in shot-aligned chunks | `node scripts/mcshort/render_final.mjs <slug> "<Upload Title>"` |
+| Field and act reference for keying agents | `python scripts/mcshort/catalog.py --out <file>` |
+
+Sound sources are recorded files you supply in `projects/<slug>/audio/mc_sfx/` and `audio/sfx_raw/` (for game
+sounds, `tools/mc_extract.py --sounds` from your own game). They are git-ignored like the textures.
+
+Render scripts use Remotion's own browser unless `CHROME_PATH` / `REMOTION_CHROME` is set or Chrome is installed in the
+usual place. `REMOTION_GL=swangle` renders without a GPU (slow). `REMOTION_TMP=<folder>` moves the ~300 MB bundle
+copies to a roomier drive.
+
+**Your own player skins:** put 64x64 skin PNGs in `mc-assets/custom/skins/wide/<name>.png` (or `slim/`). The player mob
+then accepts `"variant": "<name>"`. They are kept outside the extracted manifest, so a re-extract keeps them.
+
 Other tools:
 
 - `npm run mc -- mc-validate <file|dir>`: check sets against your manifest (unknown blocks, mobs inside blocks, size).
@@ -86,7 +115,8 @@ src/minecraft/            the renderer: McShort (whole short), McPreview (one st
 src/director/             voxel-set schema, validator and stager (mc.ts is the CLI)
 src/videos/court|alfatih  post effects McPost uses (lens blur, grain, colour grade)
 tools/mc_extract.py       texture + block model extractor (your jar -> mc-assets/manifest.json)
-scripts/                  fx texture stager, mccheck keying toolkit
+scripts/                  fx texture stager, mccheck (gate, queries, set check), mcshort (project build, keys, final
+                          render), mcsound (SFX from the cue table), lib/bundle.mjs (bundle that cleans its temp copy)
 demo/                     build_demo.py + a small sky island set (cg-a-i0) the gate's plant test uses
 ```
 
@@ -94,7 +124,9 @@ demo/                     build_demo.py + a small sky island set (cg-a-i0) the g
 
 All code here is MIT (see the repo `LICENSE`). Mob shapes and acting are written in code: box sizes and joints, no image
 data. `src/minecraft/redstoneModels.ts` inlines the box coordinates of three vanilla block models (piston, piston head,
-repeater) as numbers. No PNG, sound or other game file is included. Minecraft is a trademark of Mojang Synergies AB, and
+repeater) as numbers. `src/minecraft/NameTag.tsx` and `src/minecraft/chickHud/glyphs.ts` hold the pixel shapes of the
+game font's ASCII characters (5x7-style bitmaps, as hex numbers) so name tags and HUD text match the game. No PNG, sound
+or other game file is included. Minecraft is a trademark of Mojang Synergies AB, and
 this project is not affiliated with Mojang or Microsoft.
 
 ## Bahasa Indonesia (ringkas)
@@ -104,3 +136,7 @@ Engine ini **tidak membawa tekstur Minecraft**. Ekstrak sendiri dari Minecraft J
 (sudah masuk `.gitignore`), jangan di-commit atau dibagikan. Lalu jalankan `npm install`, `python demo/build_demo.py`,
 dan `npx remotion render src/index.ts McDemo out/demo.mp4`. Kalau gambarnya hitam semua, kembalikan versi paket ke yang
 tertulis di `package.json`.
+
+Untuk satu short utuh, skill `minecraft-story` menyimpan cerita di `projects/<slug>/` dan membangunnya dengan
+`scripts/mcshort` (build per section, still kunci, storyboard, render final 2K 60 fps) serta `scripts/mcsound` (SFX dari
+tabel `## Cues`). Skin pemain sendiri: `mc-assets/custom/skins/wide/<nama>.png`.

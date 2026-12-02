@@ -8,7 +8,7 @@ staged sets are its siblings: <parent>/<environmentId>/world.json) and checks ev
 Rules (FAIL = exit 1; usage, tag names and limits: projects/itw-01/anim/check/README.md):
   CAM_SOLID   camera inside a solid block or within 0.25 of a solid face                         FAIL
   BLOCKED     a solid block between the lens and the lead's head AND chest (FAIL) / one of them, or another figure  WARN
-              (none for a figure with the Glowing act or a vex)
+              (none for a figure with the Glowing act or a vex, a non-lead figure > 20 m away, or "occluded:<id>")
   WALL        >= 70 % of a 5x9 ray grid hits a solid block closer than 2.0 m (unless "block_ecu")  FAIL
   FLOAT/SUNK  feet more than 0.15 above / below the solid top under them (unless "airborne")       FAIL
   CLIP        the body box (0.8 x the mob's half width, knees to crown) inside a solid block       FAIL
@@ -16,14 +16,27 @@ Rules (FAIL = exit 1; usage, tag names and limits: projects/itw-01/anim/check/RE
   OUT_OF_SET  a figure outside the set's block bounds or with nothing under it                     FAIL
               the camera outside the bounds: FAIL without a backdrop, else WARN (over backdrop land / void)
   SAFE_ZONE   figure box (feet to crown, shoulders +-0.32) outside x 4-84 %, y 8-75 %              WARN
+              (not for a figure with under half its box on screen, or a non-lead figure under 4 % high)
   HEAD_CUT    head box over the top / bottom edge (keyed figure) or a side edge (the lead)        FAIL
               (unless "exit"); other figures crossing a side edge, set extras: WARN
   BEHIND      the lead figure behind the lens (FAIL); another keyed figure straddling it            WARN
   (lead = tag "lead:<id>", else the first cast entry, else the keyed mob with the most screen time)
   SMALL       the lead figure under 4 % of the frame height (unless "wide")                        WARN
+  COMPOSE     (direction shots.<id>.compose, written by autokey from the SHOTLIST row; see mcshort/autokey.py)
+    SEE       a `see` figure / point off screen, behind the lens or behind a block in > 25 % of its frames   FAIL
+    SEE_SMALL a `see` figure with "min": its median screen height under min                          FAIL
+    COUNT     fewer than count.min figures on screen in > 25 % of the count frames                    FAIL
+    OPEN      frame 0 shows no figure and no `see` point: FAIL with compose (unless "open": false), else WARN
+              (the message gives the sky / near-wall share of a 5x9 ray grid: "opens on a wall + blank sky")
+  EASE        an `ease` the renderer does not know (it would crash)                                FAIL
+  COMPOSE_MISSING  one line when some shots have compose and others do not                       WARN
+
+Figure height = mob height x 0.5 for a baby x key scale x shots.<id>.sizes[id] (as the renderer draws it); the head box
+scales with it; a baby in a `carry` act sits on the carrier's hands (acts.ts CARRY). (2026-12-01; before, babies and
+sized kids were measured at 1.8 m.)
 
 Tags: direction.json shots.<id>.tags = ["block_ecu", "wide", "airborne:ruby", "backstep:hobb@40-63", "exit:petra",
-"ignore:mason2", "lead:keeper"] (a figure tag without ":id" means every figure; "@a-b" limits it to shot frames a..b).
+"ignore:mason2", "lead:keeper", "occluded:v2@38-47"] (a figure tag without ":id" means every figure; "@a-b" limits it to shot frames a..b).
 """
 import argparse
 import json
@@ -39,6 +52,14 @@ from check.motion import View, ang_diff, cam_at, hash_id, moving_cam, path_at, s
 from check.world import AIR, BURIED, CLEAR, PART, SOLID, grid  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+# WARN noise (2026-12-02, proof run _sbtest: 51 WARN on a clean short, most of them figures crossing a frame edge or
+# extras far behind houses): no SAFE_ZONE / side HEAD_CUT WARN for a figure with under EDGE_SHARE of its box on
+# screen (walking in or out) or a non-lead speck under SPECK, no BLOCKED WARN for a non-lead figure more than FAR_BLOCKED m away or tagged
+# "occluded:<id>@a-b". FAILs never change; the total line counts what was skipped.
+EDGE_SHARE = 0.5
+SPECK = 0.04          # a non-lead figure under 4 % of the frame height (an extra far away): no SAFE_ZONE / side HEAD_CUT WARN
+FAR_BLOCKED = 20.0
+QUIET = {"edge": 0, "blocked": 0}
 PHASERS = {"vex"}                 # flies through blocks (no CLIP, no BLOCKED)
 FLYERS = {"vex", "phantom", "bat", "ghast", "allay", "bee", "parrot", "blaze", "wither", "ender_dragon", "happy_ghast"}
 
@@ -248,7 +269,7 @@ def figures(d, meta):
     figs = {}
     heights = meta.get("heights", {})
     for m in meta.get("mobs", []):
-        figs[m["id"]] = {"kind": "mob", "mob": m["mob"], "keys": None, "static": m, "h": heights.get(m["mob"], heights.get("default", 1.8)),
+        figs[m["id"]] = {"kind": "mob", "mob": m["mob"], "keys": None, "static": m, "h": heights.get(m["mob"], heights.get("default", 1.8)) * (0.5 if m.get("baby") else 1),
                          "hw": WIDTH.get(m["mob"], 0.6) / 2}
     for c in meta.get("characters", []):
         figs[c["id"]] = {"kind": "cast", "mob": "card", "keys": None, "static": c, "h": CARD_H, "hw": 0.3}
@@ -261,6 +282,33 @@ def figures(d, meta):
         if fid in figs:
             figs[fid]["acts"] = acts
     return figs
+
+
+# carry act hold points, torso-local (x = the carrier's left, y up from the feet, z forward): src/minecraft/mobs/acts.ts CARRY
+CARRY = {"high": ((-0.15, 2.04, 0.06), (0.15, 2.04, 0.06)), "arms": ((-0.42, 0.92, 0.36), (-0.08, 0.95, 0.4)),
+         "twins": ((-0.4, 0.82, 0.34), (0.4, 0.82, 0.34))}
+
+
+def carried_at(d, fid, f):
+    """where a baby held by a carry act sits (Actors.tsx puts it on the carrier's hands), else None"""
+    for cid, acts in (d.get("acts") or {}).items():
+        for a in acts:
+            babies = a.get("baby") if a.get("kind") == "carry" else None
+            babies = [babies] if isinstance(babies, str) else babies or []
+            if fid not in babies or not (a["f"] <= f < a["f"] + a.get("len", 10 ** 9)):
+                continue
+            keys = (d.get("mobs") or {}).get(cid)
+            if not keys:
+                return None
+            c = path_at(keys, f)
+            mode = a.get("carry", "high")
+            r, l = CARRY.get(mode, CARRY["high"])
+            hp = (l if babies.index(fid) else r) if mode == "twins" else tuple((u + v) / 2 for u, v in zip(r, l))
+            k = (c.get("scale") or 1) * ((d.get("sizes") or {}).get(cid) or 1)
+            yaw = math.radians(c.get("facing") or 0)
+            fw, lf = (-math.sin(yaw), 0.0, math.cos(yaw)), (math.cos(yaw), 0.0, math.sin(yaw))
+            return [c["at"][i] + k * (hp[0] * lf[i] + hp[2] * fw[i]) + (k * hp[1] if i == 1 else 0) for i in range(3)]
+    return None
 
 
 def fig_state(fg, f, d, fid):
@@ -282,6 +330,9 @@ def fig_state(fg, f, d, fid):
         return None
     if p["hidden"] or p["at"][1] < -30:
         return None
+    held = carried_at(d, fid, f)
+    if held:
+        p["at"], p["airborne"] = held, True
     if fg["mob"] in FLYERS:
         p["airborne"] = True
     for pv in d.get("pov") or []:                       # first person: the actor's own body is not drawn
@@ -304,7 +355,8 @@ def fig_state(fg, f, d, fid):
             return None
     p["lying"] = lying
     p["glowing"] = any(a.get("kind") == "glowing" and a["f"] <= f < a["f"] + a.get("len", 10 ** 9) for a in fg.get("acts") or [])
-    p["h"] = fg["h"] * (p["scale"] if p.get("scale") is not None else 1)
+    # renderer: TapperFx sizes[id] multiplies the key scale; Mob baby = 0.5 (applied in figures())
+    p["h"] = fg["h"] * (p["scale"] if p.get("scale") is not None else 1) * ((d.get("sizes") or {}).get(fid) or 1)
     return p
 
 
@@ -373,10 +425,31 @@ def lead_by_screen(d, figs, frames, setcam, n, seed):
     return best
 
 
+def bad_eases(d, path="", out=None):
+    """every `ease` in a shot dict that the renderer does not know (direction.ts EASE[...] is undefined there and the
+    render crashes); each one is set to inOut here so the rest of the gate can still run. [(path, value)]"""
+    from check.motion import EASE
+    out = [] if out is None else out
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if k == "ease" and isinstance(v, str) and v not in EASE:
+                out.append((path or "shot", v))
+                d[k] = "inOut"
+            else:
+                bad_eases(v, f"{path}.{k}" if path else k, out)
+    elif isinstance(d, list):
+        for i, v in enumerate(d):
+            bad_eases(v, f"{path}[{i}]", out)
+    return out
+
+
 def check_shot(sid, shot, d, nxt, root, step):
     env = shot["environmentId"]
     wp = root / env / "world.json"
     iss = Issues()
+    for where, v in bad_eases(d):                    # was a KeyError deep in the camera code (proof run _sbtest)
+        from check.motion import EASE
+        iss.add("FAIL", "EASE", "-", 0, f"{where} = {v!r} is not an ease (use {' | '.join(EASE)}); the render would crash", 1)
     if not wp.exists():
         iss.add("FAIL", "NO_SET", "-", 0, f"set {env} not staged at {wp}")
         return iss, 0
@@ -415,6 +488,9 @@ def check_shot(sid, shot, d, nxt, root, step):
             if diff > 60:
                 iss.add("FAIL", "FACING", fid, f, f"facing {s['facing']:.0f} but moving toward yaw {mv:.0f} ({diff:.0f} deg off, {sp:.2f} m/f)", diff)
 
+    comp = d.get("compose") or {}
+    comp_see = comp.get("see") or []
+    samples, open_shares = [], (0.0, 0.0)
     for f in frames:
         c = cam_at(d, f, seed) if d.get("cam") else (moving_cam(setcam, f, n, seed) if setcam else None)
         if not c:
@@ -459,6 +535,40 @@ def check_shot(sid, shot, d, nxt, root, step):
                         near_hits += 1
             if near_hits >= 0.7 * 45:
                 iss.add("FAIL", "WALL", "camera", f, f"{near_hits}/45 rays hit a solid block within 2.0 m (wall fills the frame)", near_hits / 45)
+        # ---- composition samples (what is actually visible this frame)
+        vis = {}
+        for fid, fg in figs.items():
+            if tags.has("ignore", fid, f):
+                continue
+            st = fig_state(fg, f, d, fid)
+            if st:
+                hgt = on_screen(V, st["at"], st["h"])
+                top = [st["at"][0], st["at"][1] + st["h"] * 0.9, st["at"][2]]
+                mid = [st["at"][0], st["at"][1] + st["h"] * 0.62, st["at"][2]]
+                hp = V.project(top)
+                if hgt > 0 and hp and 0 <= hp[0] <= 1 and 0 <= hp[1] <= 1 and (
+                        st.get("glowing") or fg["mob"] in PHASERS
+                        or segment_hit(sc, pos, top) is None or segment_hit(sc, pos, mid) is None):
+                    vis[fid] = hgt
+        seen_pts = set()
+        for i, it in enumerate(comp_see):
+            if "at" in it and it["f"][0] <= f <= it["f"][1]:
+                q = V.project(it["at"])
+                if q and 0 <= q[0] <= 1 and 0 <= q[1] <= 1 and segment_hit(sc, pos, it["at"]) is None:
+                    seen_pts.add(i)
+        samples.append((f, vis, seen_pts))
+        if f == frames[0]:
+            sky = near = 0
+            ts = np.arange(0.1, 96.0, 0.25)
+            for gx in range(5):
+                for gy in range(9):
+                    rd = V.ray((gx + 0.5) / 5, (gy + 0.5) / 9)
+                    hb = sc.blocks_view(np.array(pos) + np.outer(ts, rd))
+                    if not hb.any():
+                        sky += 1
+                    elif ts[int(np.argmax(hb))] < 4.0:
+                        near += 1
+            open_shares = (sky / 45, near / 45)
         # ---- figures
         for fid, fg in figs.items():
             if tags.has("ignore", fid, f):
@@ -480,11 +590,12 @@ def check_shot(sid, shot, d, nxt, root, step):
                 elif keyed and (feet_p is not None or head_p is not None or V.depth(at) > -3):
                     iss.add("WARN", "BEHIND", fid, f, "keyed figure (partly) behind the lens", 0.5)
                 continue
-            hwf, hwh = 0.32 / feet_p[2] / V.tw / 2, 0.32 / head_p[2] / V.tw / 2
+            hwf, hwh = 0.32 / feet_p[2] / V.tw / 2, 0.32 * min(1.0, h / 1.8) / head_p[2] / V.tw / 2
             x0, x1 = min(feet_p[0] - hwf, head_p[0] - hwh), max(feet_p[0] + hwf, head_p[0] + hwh)
             y0, y1 = head_p[1], feet_p[1]
             if x1 < 0 or x0 > 1 or y1 < 0 or y0 > 1:
                 continue                                     # off frame: not shown
+            share = (max(0.0, min(1, x1) - max(0, x0)) / max(1e-6, x1 - x0)) * (max(0.0, min(1, y1) - max(0, y0)) / max(1e-6, y1 - y0))
             # 6 nothing under it / 4 feet
             airborne = s["airborne"] or s["lying"] or tags.has("airborne", fid, f)
             hw = fg["hw"]
@@ -522,13 +633,16 @@ def check_shot(sid, shot, d, nxt, root, step):
             ch_ = segment_hit(sc, pos, [at[0], at[1] + h * 0.62, at[2]])
             if s.get("glowing") or fg["mob"] in PHASERS:
                 pass                                         # the Glowing outline shows through walls; a vex flies through them
+            elif fid != lead and (hd is not None or ch_ is not None) and (
+                    tags.has("occluded", fid, f) or min(x for x in (hd, ch_) if x is not None) > FAR_BLOCKED):
+                QUIET["blocked"] += 1                        # tagged (a pull back past walls) or a far extra behind a house
             elif hd is not None and ch_ is not None:
                 # the lead hidden = the line's subject is gone (FAIL); anyone else behind a wall is staging (WARN)
                 iss.add("FAIL" if fid == lead else "WARN", "BLOCKED", fid, f, f"head and chest hidden by a block ({hd:.1f} m / {ch_:.1f} m from the lens)", 1)
             elif hd is not None or ch_ is not None:
                 iss.add("WARN", "BLOCKED", fid, f, f"{'head' if hd is not None else 'chest'} hidden by a block {(hd if hd is not None else ch_):.1f} m from the lens", 0.5)
             # 7 safe zone / head cut
-            neck = V.project([at[0], at[1] + h - 0.5, at[2]])
+            neck = V.project([at[0], at[1] + h - 0.5 * min(1.0, h / 1.8), at[2]])   # head = 0.5 m of a 1.8 m body, scaled
             if neck:
                 hx0, hx1 = head_p[0] - hwh * 0.8, head_p[0] + hwh * 0.8
                 top_cut, side_cut = head_p[1] < 0 or neck[1] > 1, hx0 < 0 or hx1 > 1
@@ -536,15 +650,59 @@ def check_shot(sid, shot, d, nxt, root, step):
                     # top / bottom: framed with the head off (FAIL for keyed figures); side: walking in / out of the
                     # frame (FAIL only for the lead)
                     sev = "FAIL" if keyed and (top_cut or fid == lead) else "WARN"
+                    if sev == "WARN" and (hx1 < 0 or hx0 > 1 or share < EDGE_SHARE or (fid != lead and y1 - y0 < SPECK)):
+                        QUIET["edge"] += 1                   # head fully off, or mostly off frame: crossing an edge, not a cut
+                        continue
                     iss.add(sev, "HEAD_CUT", fid, f, f"head cut by the frame edge (head x {hx0:.2f}-{hx1:.2f}, y {head_p[1]:.2f}-{neck[1]:.2f})", 1)
                     continue
-            if x0 < ZONE[0] or x1 > ZONE[1] or y0 < ZONE[2] or y1 > ZONE[3]:
+            if (x0 < ZONE[0] or x1 > ZONE[1] or y0 < ZONE[2] or y1 > ZONE[3]) and (share < EDGE_SHARE or (fid != lead and y1 - y0 < SPECK)):
+                QUIET["edge"] += 1                           # mostly off frame (walking in / out) or a far speck of an extra
+            elif x0 < ZONE[0] or x1 > ZONE[1] or y0 < ZONE[2] or y1 > ZONE[3]:
                 iss.add("WARN", "SAFE_ZONE", fid, f, f"box x {x0:.2f}-{x1:.2f} y {y0:.2f}-{y1:.2f} (zone x 0.04-0.84, y 0.08-0.75)",
                         max(ZONE[0] - x0, x1 - ZONE[1], ZONE[2] - y0, y1 - ZONE[3]))
             # 8 lead too small
             if fid == lead and not tags.has("wide") and (y1 - y0) < 0.04:
                 iss.add("WARN", "SMALL", fid, f, f"lead figure {100 * (y1 - y0):.1f} % of the frame height (< 4 %)", 0.04 - (y1 - y0))
+    if not d.get("placeholder"):
+        compose_eval(iss, comp, comp_see, samples, open_shares)
     return iss, len(frames)
+
+
+def compose_eval(iss, comp, see, samples, shares):
+    """COMPOSE rules from the per-frame samples [(f, {fid: screen height}, {see index})]"""
+    if not samples:
+        return
+    sev = "FAIL" if comp else "WARN"
+    f0, vis0, pts0 = samples[0]
+    if not vis0 and not pts0 and comp.get("open", True):
+        iss.add(sev, "OPEN", "camera", f0, f"frame {f0:g} shows no figure and no `see` point (sky {100 * shares[0]:.0f} %, "
+                f"wall within 4 m {100 * shares[1]:.0f} % of the frame)", 1)
+    for i, it in enumerate(see):
+        a, b = it["f"]
+        rows = [(f, v, p) for f, v, p in samples if a <= f <= b]
+        if not rows:
+            continue
+        who = it.get("id") or it.get("name", f"see{i}")
+        hit = [(it["id"] in v) if "id" in it else (i in p) for f, v, p in rows]
+        miss = 1 - sum(hit) / len(rows)
+        if miss > 0.25:
+            bad = next(r[0] for r, h in zip(rows, hit) if not h)
+            iss.add("FAIL", "SEE", who, bad, f"{who} not visible (off screen, behind the lens or behind a block) in "
+                    f"{100 * miss:.0f} % of f{a}-{b}", miss)
+        elif "id" in it and it.get("min"):
+            hs = sorted(v[it["id"]] for f, v, p in rows if it["id"] in v)
+            med = hs[len(hs) // 2]
+            if med < it["min"]:
+                iss.add("FAIL", "SEE_SMALL", who, rows[0][0], f"{who} median {100 * med:.0f} % of the frame height "
+                        f"(row asks >= {100 * it['min']:.0f} %)", it["min"] - med)
+    cnt = comp.get("count")
+    if cnt:
+        a, b = cnt["f"]
+        rows = [(f, len(v)) for f, v, p in samples if a <= f <= b]
+        short = [f for f, k in rows if k < cnt["min"]]
+        if rows and len(short) / len(rows) > 0.25:
+            iss.add("FAIL", "COUNT", "figures", short[0], f"{min(k for f, k in rows)}-{max(k for f, k in rows)} figures on "
+                    f"screen, row asks >= {cnt['min']} ({100 * len(short) / len(rows):.0f} % of f{a}-{b} short)", 1)
 
 
 # ------------------------------------------------------------------ main
@@ -554,6 +712,23 @@ def resolve_base(b):
         if (c / "plan.json").exists():
             return c.resolve()
     raise SystemExit(f"no plan.json under {b}")
+
+def sid_list(args):
+    """shot ids from CLI words: "26,27", "26 27", "26-30" (width kept: 06-08 -> 06 07 08); flags skipped.
+    Before 2026-12-02 "26-30" matched no shot and "26 27" only the first, and the gate still PASSED."""
+    out = []
+    for a in args:
+        if a.startswith("-"):
+            continue
+        for t in a.split(","):
+            t = t.strip()
+            if "-" in t and all(x.isdigit() for x in t.split("-", 1)):
+                lo, hi = t.split("-", 1)
+                out += [str(i).zfill(len(lo)) for i in range(int(lo), int(hi) + 1)]
+            elif t:
+                out.append(t)
+    return out
+
 
 
 def run(base, only=None, step=3, verbose=False, out=print):
@@ -566,6 +741,8 @@ def run(base, only=None, step=3, verbose=False, out=print):
     for s in shots:
         s["_dir"] = direction.get(s["shotId"], {})
     results = []
+    QUIET.update(edge=0, blocked=0)
+    unknown = sorted(set(only or ()) - {s["shotId"] for s in shots})
     for i, s in enumerate(shots):
         sid = s["shotId"]
         if only and sid not in only:
@@ -598,6 +775,19 @@ def run(base, only=None, step=3, verbose=False, out=print):
             out(line)
     if not verbose and total_warn:
         out(f"({total_warn} WARN lines hidden; -v shows them)")
+    have = [sid for sid, s, iss, nf in results if s["_dir"].get("compose")]
+    miss = [sid for sid, s, iss, nf in results if not s["_dir"].get("compose") and not s["_dir"].get("placeholder")]
+    if have and miss:
+        total_warn += 1
+        out(f"WARN COMPOSE_MISSING: no compose for {', '.join(miss)} (write it from the SHOTLIST row)")
+    if unknown:                      # a typo / wrong format must not PASS by checking nothing
+        total_fail += len(unknown)
+        out(f"FAIL NO_SHOT: {', '.join(unknown)} not in this base (its shots: {shots[0]['shotId']}-{shots[-1]['shotId']})")
+    if only and not results:
+        total_fail += 1
+        out("FAIL NO_SHOT: the shot list matched no shot - nothing was checked")
+    if any(QUIET.values()):
+        out(f"(not WARNed: {QUIET['edge']} samples of figures mostly off frame or far specks, {QUIET['blocked']} of far / occluded extras behind blocks)")
     out(f"\nTOTAL: {total_fail} FAIL, {total_warn} WARN over {len(results)} shots -> {'FAIL' if total_fail else 'PASS'}")
     return total_fail, total_warn, results
 
@@ -609,7 +799,7 @@ def main():
     ap.add_argument("--step", type=int, default=3, help="sample every N frames (plus key frames, first and last)")
     ap.add_argument("-v", "--verbose", action="store_true", help="print WARN details too")
     a = ap.parse_args()
-    only = set(x.strip() for x in a.shots.split(",") if x.strip()) or None
+    only = set(sid_list([a.shots])) or None
     nf, _, _ = run(a.base, only, a.step, a.verbose)
     sys.exit(1 if nf else 0)
 

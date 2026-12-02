@@ -25,7 +25,7 @@ export type BackdropSpec = {
   cloudLayers?: { y: number; cover?: number; seed?: number }[];
   /** "land" (default): the ring of land below. "void": a floating set (sky islands): no land at all, the cloud decks
    *  under the set and a void gradient below the horizon (the dome darkens from the haze to `voidColors`) */
-  mode?: "land" | "void" | "ocean";
+  mode?: "land" | "void" | "ocean" | "map";
   /** the sea (R12, mc-raid): water to the horizon at cell y `y` (surface y + 8/9; the set needs one water block so the
    *  water texture loads). "ocean" mode: the whole ring is sea over a seabed that deepens outward to `depth` (default
    *  16). With `coast` (land mode): the ring is sea past the line axis = at on the `sign` side (seabed deepening 1 per
@@ -40,6 +40,72 @@ export type BackdropSpec = {
    *  right) into a tall frame looking +z: in at the left edge, up to ~35 deg, out at the right */
   sun?: boolean | { mirror?: boolean; size?: number; arc?: [number, number] };
   seed?: number;
+  /** N12 (mc-chickenfall) `mode: "map"`: no hills ring; the land beyond the set is ONE baked colour-map ground plane
+   *  (seen from 1000 blocks up it must read as the same world), plus optional 3D `cells` standing on it */
+  map?: FarMapSpec;
+  /** extra voxels outside the set (trees, houses ...): palette key of the compiled world -> flat [x, y, z, ...] cells.
+   *  Keys the world lacks are skipped. Cells with y < 0 cut a hole in the map plane over their column. */
+  cells?: Record<string, number[]>;
+};
+/** one layer of the colour map: classes per pixel, `s` blocks per pixel, row-major with rows along +z */
+export type MapLayer = { x0: number; z0: number; w: number; h: number; s: number; /** base64 of [class, run-1] byte pairs */ rle: string };
+export type FarMapSpec = {
+  /** plane height (default -0.02: just under the voxel tops, so it never z-fights them) */
+  y?: number;
+  /** class -> [sRGB hex as the block top reads from far away, detail 0..1 (how much of the detail texture shows)] */
+  pal: [string, number][];
+  /** 1 block per pixel around the sets; holes are cut at runtime under every column the set has */
+  near: MapLayer;
+  /** coarse layer around `near` (drawn as a ring, never under it) */
+  far?: MapLayer;
+  /** the per-block detail texture (a set texture key, default block/grass_block_top) and the linear mean of its red channel */
+  detail?: { tex?: string; mean: number };
+  /** flat colour beyond the far layer (default the first palette colour) out to `outerR` blocks (default 20000) */
+  outer?: string; outerR?: number;
+  /** R13b (mc-villager): a flat plane 0.5 under the near layer (true = the first palette colour, or a hex), so a
+   *  sub-pixel slit along the set edge never shows the sky from far up. Default off */
+  under?: boolean | string;
+};
+export type MapLayerData = { layer: MapLayer; rgba: Uint8Array<ArrayBuffer> };
+
+/** decode a layer: RGBA with alpha = detail strength (0 = hole, cut later) */
+export const decodeMapLayer = (L: MapLayer, pal: [string, number][]): MapLayerData => {
+  const bin = atob(L.rle), n = L.w * L.h, rgba = new Uint8Array(n * 4);
+  const cols = pal.map(([hex, d]) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), Math.max(1, Math.round(d * 255))]);
+  let p = 0;
+  for (let i = 0; i + 1 < bin.length && p < n; i += 2) {
+    const c = cols[bin.charCodeAt(i)] ?? cols[0], run = bin.charCodeAt(i + 1) + 1;
+    for (let k = 0; k < run && p < n; k++, p++) rgba.set(c, p * 4);
+  }
+  return { layer: L, rgba };
+};
+
+/** "map" mode: no voxel ring; the planes are drawn by Backdrop.tsx (holes under the set's columns and under the
+ *  sunk `cells`), the cells are instanced like the ring blocks */
+const buildMap = (w: CompiledWorld, spec: BackdropSpec) => {
+  const tops = new Map<string, number>();
+  for (const b of w.blocks) for (let i = 0; i < b.positions.length; i += 3) {
+    const k = `${b.positions[i]},${b.positions[i + 2]}`;
+    if ((tops.get(k) ?? -Infinity) < b.positions[i + 1]) tops.set(k, b.positions[i + 1]);
+  }
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const k of tops.keys()) { const [x, z] = k.split(",").map(Number); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const inst: Inst = new Map();
+  const holes = new Set<string>(tops.keys());
+  const byKey = new Map(w.blocks.map((b) => [b.key, b] as const));
+  for (const [key, flat] of Object.entries(spec.cells ?? {})) {
+    const b = byKey.get(key);
+    if (!b) continue;
+    let m = inst.get(b); if (!m) inst.set(b, (m = new Map()));
+    for (let i = 0; i + 2 < flat.length; i += 3) {
+      const [x, y, z] = [flat[i], flat[i + 1], flat[i + 2]], k = `${x},${z}`;
+      if (tops.has(k)) continue; // the set's own column wins
+      m.set(`${x},${y},${z},1`, [x, y, z, 1]);
+      if (y < 0) holes.add(k);
+    }
+  }
+  const land = (_cx: number, _cz: number, _s: number) => ({ top: 0, b: undefined as CBlock | undefined, d: 0, road: false });
+  return { inst, groundY: -1, rect: [x0, x1, z0, z1] as const, clouds: spec.clouds === true, cloudY: (spec.cloudY ?? 128), cloudLayers: layersFor(spec, -1), R: spec.radius ?? 400, land, sea: null as { y: number; quads: [number, number, number][]; block: CBlock } | null, holes };
 };
 export type CloudLayer = { y: number; t: number; seed: number };
 
@@ -73,6 +139,7 @@ type Inst = Map<CBlock, Map<string, [number, number, number, number]>>; // block
 export const buildBackdrop = (w: CompiledWorld, spec: BackdropSpec) => {
   const R = spec.radius ?? 190, HILLS = spec.hills ?? 6, MOUNT = spec.mountains ?? 34, TREES = spec.trees ?? 0.5, CARRY = spec.carry ?? 30, seed = spec.seed ?? 3;
   if (spec.mode === "void") return buildVoid(w, spec, R);
+  if (spec.mode === "map") return buildMap(w, spec);
   // the set's ground: top ground block per column, and the rectangle it covers
   const tops = new Map<string, { y: number; b: CBlock }>();
   const yCount = new Map<number, number>();

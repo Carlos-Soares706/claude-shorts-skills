@@ -37,7 +37,7 @@ export type GlintSpec = {
   color?: string;
 };
 
-const starTex = (() => {
+export const starTex = (() => {
   let t: THREE.Texture | null = null;
   return () => {
     if (t) return t;

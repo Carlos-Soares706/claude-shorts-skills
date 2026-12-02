@@ -6,6 +6,7 @@
 //   - a lightning bolt: blocky jagged segments from high in the sky to the hit point (a few short branches), three
 //     additive layers (white core, pale blue, wide faint halo) so it reads in a single frame; a dim leader the frame
 //     before, then the return-stroke flicker (direction.ts boltK). A strong cold light at the hit, sparks.
+import { Snowfall } from "./Itw04Fx";
 import React, { useMemo } from "react";
 import * as THREE from "three";
 import { useMcFrame } from "./mcTime";
@@ -26,6 +27,26 @@ export type StormSpec = {
   radius?: number;
   /** splash motes where the drops land (default true) */
   splash?: boolean;
+  /** itw-04 R2: snow instead of rain (Itw04Fx.tsx Snowfall): true = driving snow (density 1, drive [4, -1]) or a
+   *  snowfall spec; scaled by the storm keys. Default off (rain) */
+  snow?: boolean | import("./types").SnowfallSpec;
+  /** mc-thunder F1: far-view clearing 0..1 (default 0 = off, every older shot unchanged). Scaled by the camera's
+   *  distance to its look point (none under 24 blocks, full from 70): the storm fog reaches past the look point, the
+   *  storm part of the ground haze thins, and the rain is centred on the look point as short columns, so a HIGH / TOP /
+   *  map shot keeps the storm grade and sky but the village reads. 1 = the full clearing */
+  far?: number;
+  /** mc-thunder F2: 0..1 (default 0 = off) copper keeps its colour under the storm: the copper materials (fresh, exposed,
+   *  weathered, oxidized, lightning rod) get a warm / teal colour lift scaled by hue x the storm keys (CopperKeep), and
+   *  the haze turns neutral storm grey instead of the navy night fog (McPost stormHue) */
+  hue?: number;
+};
+
+/** mc-thunder F1: the far-view clearing this frame, 0..1 (0 with no `far`, no directed camera, or a near camera) */
+export const stormFarK = (spec: StormSpec | undefined, cam: { pos: V3; look: V3 } | null | undefined): number => {
+  const f = spec?.far ?? 0;
+  if (!(f > 0) || !cam) return 0;
+  const D = Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1] - cam.look[1], cam.pos[2] - cam.look[2]);
+  return Math.min(1, f) * THREE.MathUtils.smoothstep(D, 24, 70);
 };
 
 export type BoltSpec = {
@@ -36,7 +57,7 @@ export type BoltSpec = {
   /** where it leaves the cloud (default 34 blocks above, a little to the side) */
   from?: V3;
   seed?: number;
-  /** white frames after the strike (default 2) */
+  /** white frames after the strike (default 2, 0 = none); a value between 0 and 1 = flash strength over 2 frames (0.45 = soft) */
   flash?: number;
   /** frames of flicker light after the flash (default 6) */
   glow?: number;
@@ -75,27 +96,39 @@ export const Rain: React.FC<{ lw: LoadedWorld; spec: StormSpec; k: number; fx: F
   const tex = fx.tex["environment/rain"];
   const mat = useMemo(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexColors: true, toneMapped: false }), []);
   if (mat.map !== (tex ?? null)) { mat.map = tex ?? null; mat.needsUpdate = true; }
+  if (spec.snow) return <Snowfall spec={{ density: 1.2, drive: [5, -1.2], size: 0.075, ...(spec.snow === true ? {} : spec.snow) }} k={k} cam={cam} />;
   const cp = cam ? new THREE.Vector3(...cam.pos) : camera.position.clone();
   const fw = (cam ? new THREE.Vector3(...cam.look).sub(cp) : camera.getWorldDirection(new THREE.Vector3())).setY(0).normalize();
   const R = spec.radius ?? 34, dens = (spec.rain ?? 0.55) * k;
+  // F1 far view: the rain grid moves from the lens to the look point (no wedge), columns short, a little fainter
+  const fk = stormFarK(spec, cam), lk = cam ? new THREE.Vector3(...cam.look) : null;
+  const gc = fk > 0 && lk ? new THREE.Vector3(cp.x + (lk.x - cp.x) * fk, cp.y, cp.z + (lk.z - cp.z) * fk) : cp;
   const pos = geo.getAttribute("position") as THREE.BufferAttribute, uv = geo.getAttribute("uv") as THREE.BufferAttribute, col = geo.getAttribute("color") as THREE.BufferAttribute;
   const motes: Mote[] = [];
   let n = 0;
   const t = (frame / 30) * 20;                                     // game ticks
   if (dens > 0.001) {
-    const x0 = Math.floor(cp.x - R), x1 = Math.ceil(cp.x + R), z0 = Math.floor(cp.z - R), z1 = Math.ceil(cp.z + R);
+    const x0 = Math.floor(gc.x - R), x1 = Math.ceil(gc.x + R), z0 = Math.floor(gc.z - R), z1 = Math.ceil(gc.z + R);
     for (let x = x0; x <= x1 && n < RAIN_CAP; x++) for (let z = z0; z <= z1 && n < RAIN_CAP; z++) {
-      const dx = x + 0.5 - cp.x, dz = z + 0.5 - cp.z, d = Math.hypot(dx, dz);
+      let dx = x + 0.5 - cp.x, dz = z + 0.5 - cp.z, d = Math.hypot(dx, dz);
+      if (fk > 0) {
+        // far view: every column within R of the grid centre; billboard still turned to the lens
+        const g = Math.hypot(x + 0.5 - gc.x, z + 0.5 - gc.z);
+        if (g > R || d < 2.2) continue;
+        if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+        d = g;
+      } else {
       if (d < 2.2 || d > R) continue;
       // in front of the lens only (a wide wedge), denser near it
       const ahead = (dx * fw.x + dz * fw.z) / d;
       if (ahead < 0.55) continue;
+      }
       const s0 = (x * 73856093) ^ (z * 19349663);
       const near = d < 12 ? 1 : 0.6;
       if (rnd(s0, 1) > dens * near) continue;
-      const bottom = tops.get(`${x},${z}`) ?? 0, top = Math.max(bottom + 4, cp.y + 16);
+      const bottom = tops.get(`${x},${z}`) ?? 0, top0 = Math.max(bottom + 4, cp.y + 16), top = fk > 0 ? top0 + (bottom + 8 - top0) * fk : top0;
       // turned to face the lens about y
-      const sx = -dz / d * 0.5, sz = dx / d * 0.5, cx = x + 0.5, cz = z + 0.5;
+      const bl = fk > 0 ? Math.hypot(dx, dz) : d, sx = -dz / bl * 0.5, sz = dx / bl * 0.5, cx = x + 0.5, cz = z + 0.5;
       pos.setXYZ(n * 4, cx - sx, bottom, cz - sz); pos.setXYZ(n * 4 + 1, cx + sx, bottom, cz + sz);
       pos.setXYZ(n * 4 + 2, cx + sx, top, cz + sz); pos.setXYZ(n * 4 + 3, cx - sx, top, cz - sz);
       // the game: u spans the column, v = y / 4 scrolled down fast (each column its own phase and speed)
@@ -104,11 +137,11 @@ export const Rain: React.FC<{ lw: LoadedWorld; spec: StormSpec; k: number; fx: F
       uv.setXY(n * 4, u0, bottom * 0.25 + v); uv.setXY(n * 4 + 1, u0 + 1, bottom * 0.25 + v);
       uv.setXY(n * 4 + 2, u0 + 1, top * 0.25 + v); uv.setXY(n * 4 + 3, u0, top * 0.25 + v);
       // the texture is a dark blue at ~45% alpha: lift it to a pale blue-grey so it reads over a grey sky; fade the far ones
-      const a = Math.min(1, 1.6 * k) * (d < 6 ? 0.6 + 0.4 * ((d - 2.2) / 3.8) : 1) * (d > R - 6 ? (R - d) / 6 : 1);
+      const a = Math.min(1, 1.6 * k) * (fk > 0 ? 1 - 0.35 * fk : d < 6 ? 0.6 + 0.4 * ((d - 2.2) / 3.8) : 1) * (d > R - 6 ? (R - d) / 6 : 1);
       for (let j = 0; j < 4; j++) col.setXYZW(n * 4 + j, 4.5, 3.4, 1.55, a);
       n++;
       // splashes: a tiny burst of pale motes where a drop lands, now and then (near the lens only)
-      if (spec.splash !== false && d < 16) {
+      if (spec.splash !== false && d < 16 && fk < 0.5) {
         const per = 9 + Math.floor(rnd(s0, 5) * 9), u = (frame + Math.floor(rnd(s0, 6) * per)) % per;
         if (u < 4) for (let i = 0; i < 3; i++) {
           const ss = s0 + i * 7 + Math.floor((frame + Math.floor(rnd(s0, 6) * per)) / per) * 131;
@@ -206,4 +239,56 @@ export const Bolt: React.FC<{ spec: BoltSpec }> = ({ spec }) => {
       <Motes motes={motes} lit={false} />
     </>
   );
+};
+
+// ---------------------------------------------------------------- mc-thunder F2: copper keeps its colour in the storm
+// The storm light, haze and grade turn fresh copper a dull maroon. With `hue` the copper materials (found by their
+// texture file name, like McPost ImagineEffect.keepTex) get a colour multiplier for this frame: fresh copper and the
+// lightning rod warm toward orange, exposed a little, weathered / oxidized a touch more teal. Restored on unmount.
+// [texture name, colour multiplier, self-light (emissive through the texture: the storm light is too dim and cool for
+// a colour multiplier alone to read, 2026-11-30 test)]
+const COPPER_MUL: [RegExp, [number, number, number], [number, number, number]][] = [
+  [/oxidized_.*copper|oxidized_lightning_rod/, [0.9, 1.1, 1.08], [0.12, 0.26, 0.26]],
+  [/weathered_.*copper|weathered_lightning_rod/, [0.95, 1.1, 1.02], [0.14, 0.24, 0.2]],
+  [/exposed_.*copper|exposed_lightning_rod/, [1.25, 1.08, 0.8], [0.32, 0.22, 0.14]],
+  [/copper|lightning_rod/, [1.35, 1.15, 0.7], [0.5, 0.32, 0.16]],
+];
+const texName = (m: THREE.Material): string => {
+  const mm = m as THREE.MeshLambertMaterial, t = mm.map;
+  const src = (t?.image as { src?: string } | undefined)?.src ?? t?.name ?? "";
+  return src.slice(src.lastIndexOf("/") + 1);
+};
+export const CopperKeep: React.FC<{ k: number }> = ({ k }) => {
+  const touched = useMemo(() => new Map<THREE.MeshLambertMaterial, { c: THREE.Color; e: THREE.Color; em: THREE.Texture | null }>(), []);
+  const kRef = React.useRef(k);
+  kRef.current = k;
+  // applied from a hook object's onBeforeRender (drawn first, writes nothing): the set's chunk meshes mount after their
+  // textures load, later than this component's own effects, so the lift runs on every render of the scene instead
+  const hook = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }));
+    m.frustumCulled = false; m.renderOrder = -1e6;
+    m.onBeforeRender = (_r, scene) => {
+      const kk = kRef.current
+      scene.traverse((o) => {
+        const me = o as THREE.Mesh;
+        if (!me.isMesh || me === m) return;
+        for (const mt of Array.isArray(me.material) ? me.material : [me.material]) {
+          const lm = mt as THREE.MeshLambertMaterial;
+          if (!lm.color || !lm.map) continue;
+          const name = texName(mt);
+          const hit = name ? COPPER_MUL.find(([re]) => re.test(name)) : undefined;
+          if (!hit) continue;
+          if (!touched.has(lm)) { touched.set(lm, { c: lm.color.clone(), e: lm.emissive.clone(), em: lm.emissiveMap }); lm.emissiveMap = lm.map; lm.needsUpdate = true; }
+          const c0 = touched.get(lm)!.c, [r, gg, b] = hit[1], [er, eg, eb] = hit[2];
+          lm.color.setRGB(c0.r * (1 + (r - 1) * kk), c0.g * (1 + (gg - 1) * kk), c0.b * (1 + (b - 1) * kk));
+          lm.emissive.setRGB(er * kk, eg * kk, eb * kk);
+        }
+      });
+    };
+    return m;
+  }, [touched]);
+  React.useEffect(() => () => { for (const [m, o] of touched) { m.color.copy(o.c); m.emissive.copy(o.e); m.emissiveMap = o.em; m.needsUpdate = true; } touched.clear(); }, [touched]);
+  return <primitive object={hook} />;
 };

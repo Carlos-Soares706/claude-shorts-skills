@@ -11,7 +11,7 @@ grepping the renderer, dumping JSON or rendering a still to find out where somet
   python scripts/mccheck/mcq.py keys   [name]                     direction.json fields (from src/minecraft types): names,
                                                                   or one field's doc + type (+ the fields of its key type)
   python scripts/mccheck/mcq.py acts   [kind]                     act kinds, or the Act fields that mention one kind
-  python scripts/mccheck/mcq.py gate   <base> [sid,sid] [-v]      the staging gate (gate.py): FAIL / WARN lines
+  python scripts/mccheck/mcq.py gate   <base> [26,27 | 26-30] [-v]  the staging gate (gate.py); an unknown sid = FAIL
 
 <base>: the short folder with plan.json + direction.json (mc-raid/short-a, public/mc-preview/mc-raid/short ...).
 <set>:  a staged set id (mr-a20) or its folder. Frames are shot-local (0 = the shot's first frame).
@@ -32,6 +32,7 @@ from check.motion import View, cam_at, hash_id, moving_cam  # noqa: E402
 from check.world import grid  # noqa: E402
 
 ROOT = gate.ROOT
+
 SRC = ROOT / "src/minecraft"
 ZONE = (0.04, 0.84, 0.08, 0.75)
 
@@ -159,7 +160,16 @@ def figure_rows(base, sid, f):
 
 def cmd_at(base, sid, frames):
     base = base_of(base)
+    _, s = shot_of(load(base)[0], sid)
+    n = s["endFrame"] - s["startFrame"]
     for f in [float(x) for x in frames.split(",")]:
+        # frames are shot-local; a global frame (past the shot length, inside the shot's global range) is converted,
+        # so `at <sid> 2058` never silently reads the held last key
+        if f >= n and s["startFrame"] <= f < s["endFrame"]:
+            print(f"  (f{f:g} is a global frame: shot-local f{f - s['startFrame']:g})")
+            f -= s["startFrame"]
+        elif f > n:
+            print(f"  (f{f:g} is past the shot ({n} f, global {s['startFrame']}-{s['endFrame']}): camera = held last key)")
         pos, look, fov, rows = figure_rows(base, sid, f)
         print(f"{sid} f{f:g}: cam pos {r2(pos)} look {r2(look)} fov {fov:.1f}")
         for fid, mob, r in rows:
@@ -216,9 +226,11 @@ def cmd_ground(s, x, z, y=None):
 
 # ------------------------------------------------------------------ type docs (parsed from src/minecraft, never stale)
 def type_blocks():
-    """{type name: [(field, type text, doc)]} for every `export type X = ... { ... }` in src/minecraft/*.ts"""
+    """{type name: [(field, type text, doc)]} for every `export type X = ... { ... }` in src/minecraft/*.ts and *.tsx
+    (the .tsx files hold the FX specs: BoomSpec, BoltSpec, WaveSpec ...; before 2026-12-02 only .ts was read, so
+    `mcq keys booms` showed no fields and keyers called them undocumented)"""
     out = {}
-    for fp in sorted(SRC.glob("*.ts")) + sorted(SRC.glob("mobs/*.ts")):
+    for fp in sorted(SRC.glob("*.ts")) + sorted(SRC.glob("*.tsx")) + sorted(SRC.glob("mobs/*.ts")) + sorted(SRC.glob("chickHud/*.ts")) + sorted(SRC.glob("chickHud/*.tsx")):
         txt = fp.read_text(encoding="utf-8")
         for m in re.finditer(r"export type (\w+)\s*=\s*([^{;]*?)\{", txt):
             name, i, depth = m.group(1), m.end(), 1
@@ -260,6 +272,8 @@ def cmd_keys(name=None):
             print(f"{t}: " + ", ".join(f[0] for f in T.get(t, [])))
         print("(mcq keys <name> for one field; mobs/cast keys = PathKey, acts = Act)")
         return
+    ALIAS = {"chickHud": "ChickHudSpec"}            # shot fields typed only in a component's props, not in a type
+    name = ALIAS.get(name, name)
     hits = [(t, f) for t, fs in T.items() if not t.endswith("__extends") for f in fs if f[0] == name]
     if name in T:
         hits.append((name, (name, "type", "")))
@@ -274,7 +288,7 @@ def cmd_keys(name=None):
         for ref in re.findall(r"\b([A-Z]\w+)\b", ty if ty != "type" else name):
             if ref in T and ref not in shown and ref not in ("Record", "V3"):
                 shown.add(ref)
-                for f2, ty2, doc2 in T[ref]:
+                for f2, ty2, doc2 in T[ref] + [f for e in T.get(ref + "__extends", []) for f in T.get(e, [])]:
                     print(f"    {ref}.{f2}: {ty2}" + (f"  // {doc2[:140]}" if doc2 else ""))
 
 
@@ -322,7 +336,7 @@ def main():
         elif c == "acts":
             cmd_acts(*rest)
         elif c == "gate":
-            only = set(rest[1].split(",")) if len(rest) > 1 and not rest[1].startswith("-") else None
+            only = gate.sid_list(rest[1:]) or None
             nf, _, _ = gate.run(rest[0], only, 3, "-v" in rest)
             sys.exit(1 if nf else 0)
         else:

@@ -13,6 +13,8 @@ import React from "react";
 import { AbsoluteFill } from "remotion";
 import * as THREE from "three";
 import { useMcFrame } from "./mcTime";
+import type { FxTex } from "./fxTextures";
+import type { CBlock } from "./types";
 import type { LoadedWorld } from "./VoxelWorld";
 import { cycleLook, SKY } from "./VoxelWorld";
 import { keyed, keysAt, heldAt, pathAt, type ShotDirection } from "./direction";
@@ -136,8 +138,18 @@ export const tapperBlockFx = (d: D): BlockFxSpec[] | undefined => {
 };
 
 // ---------------------------------------------------------------- world: fx props / held items, templates, sizes
+/** mc-villager: blocks from the shared fx store held in the hand (top / side / front textures; box in block px) */
+const FX_BLOCK: Record<string, { top: string; side: string; front: string; box: [V3, V3]; scale?: number }> = {
+  dried_ghast: { top: "block/dried_ghast_hydration_0_top", side: "block/dried_ghast_hydration_0_east", front: "block/dried_ghast_hydration_0_north", box: [[2, 0, 2], [14, 12, 14]], scale: 1.25 },
+};
+const fxBlockModel = (name: string, b: (typeof FX_BLOCK)[string], fx: FxTex, tex: Record<string, THREE.Texture>): CBlock | null => {
+  for (const k of [b.top, b.side, b.front]) { if (!fx.tex[k]) return null; tex[k] = fx.tex[k]; }
+  const face = (t: string) => ({ tex: t, uv: [0, 0, 16, 16] as [number, number, number, number] });
+  return { key: `fx:${name}`, id: name, shape: "cube", layer: "opaque", tint: null, rotX: 0, rotY: 0, light: 0, positions: [],
+    elements: [{ from: b.box[0], to: b.box[1], faces: { up: face(b.top), down: face(b.top), north: face(b.front), south: face(b.side), west: face(b.side), east: face(b.side) } }] } as unknown as CBlock;
+};
 /** the shot's world with its fx items added as props (held "fx:<name>" items, fxProps); the same object when none */
-export const tapperWorld = (lw: LoadedWorld, d: D): LoadedWorld => {
+export const tapperWorld = (lw: LoadedWorld, d: D, fx?: FxTex): LoadedWorld => {
   const add: LoadedWorld["world"]["props"] = [];
   const tex: Record<string, THREE.Texture> = {};
   const use = (name: string, tint?: string) => { const key = `fx/${name}${tint ? `@${tint}` : ""}`; tex[key] = fxItemTexture(name, tint); return key; };
@@ -147,6 +159,9 @@ export const tapperWorld = (lw: LoadedWorld, d: D): LoadedWorld => {
       if (!k.item?.startsWith("fx:") || seen.has(k.item)) continue;
       seen.add(k.item);
       const name = k.item.slice(3);
+      // mc-villager: textured fx-store blocks held as a small block (held "fx:dried_ghast")
+      const fb = FX_BLOCK[name], fbm = fb && fx ? fxBlockModel(name, fb, fx, tex) : null;
+      if (fbm) { add.push({ id: k.item, item: name, model: fbm, heldBy: mob, at: null, facing: 0, scale: fb.scale }); continue; }
       add.push({ id: k.item, item: FX_ITEM[name] ?? `fx_${name}`, sprite: use(name), heldBy: mob, at: null, facing: 0 });
     }
   }
@@ -200,6 +215,7 @@ const Beam: React.FC<{ s: BeamSpec; frame: number; days?: number }> = ({ s, fram
   const k = (s.keys ? keyed(s.keys, frame, 0) : 1) * (s.daylight && days !== undefined ? daylightAt(days) : 1);
   const mat = React.useMemo(() => new THREE.MeshBasicMaterial({ map: beamTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false }), []);
   const pool = React.useMemo(() => new THREE.SpriteMaterial({ map: softDot(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), []);
+  mat.userData.beam = true; pool.userData.beam = true; // mc-tinted: `unlit` clips beams at its box (TintedFx.tsx)
   const geo = React.useMemo(() => {
     const w0 = s.width ?? 0.25, w1 = s.spread ?? 0.6, L = Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1], s.to[2] - s.from[2]);
     const g = new THREE.BufferGeometry();

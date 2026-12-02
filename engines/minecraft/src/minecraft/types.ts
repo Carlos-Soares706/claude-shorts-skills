@@ -330,7 +330,11 @@ export type LightSpec = {
  *  it, so it reads against a dark room. i default 3, color "#8fb4ff", back 1.1, up 1.7, reach (distance) 4.5 */
 export type RimSpec = { actor: string; color?: string; i?: number; back?: number; up?: number; reach?: number;
   /** 0..1 (default 0): the intensity breathes like a lava glow, i * (1 - flicker * n(frame)), n smooth 0..1 */
-  flicker?: number };
+  flicker?: number;
+  /** itw-03: [frame, k] pairs (linear, shot-local) scaling i; before the first key = its k, so [[17,0],[21,1]] switches it on at 17 */
+  keys?: [number, number][];
+  /** itw-03: a fixed point light at this world point instead of following `actor` (actor is then only a label) */
+  at?: [number, number, number] };
 
 export type WaveBFx = { items?: ItemSpec[]; pistons?: PistonSpec[]; redstone?: RedstoneSpec[]; ghostPistons?: GhostPistonSpec[];
   chests?: ChestSpec[]; light?: LightSpec; rims?: RimSpec[] };
@@ -655,7 +659,9 @@ export type TreadTextSpec = {
 /** R8 small carved words (from the warning's own words, 1 or 2 per row, letter height 0.11) on the top face of tread cells */
 export type TreadLinesSpec = { cells: MV3[]; top?: "+z" | "-z" | "+x" | "-x"; rows?: number; seed?: number };
 /** R9 a glowing route drawn on along a polyline (x-ray over the rock by default) */
-export type TraceSpec = { path: MV3[]; f0: number; f1: number; out?: number; color?: string; width?: number; xray?: boolean };
+export type TraceSpec = { path: MV3[]; f0: number; f1: number; out?: number; color?: string; width?: number; xray?: boolean;
+  /** mc-villager R13: glow width in picture px (of a 1080x1920 frame) at any camera distance, replaces `width` (map routes) */
+  px?: number };
 /** R9 heat tint spreading from a point through the rock: a tint on the cells' visible faces (no geometry change) */
 export type HeatTintSpec = {
   at: MV3;
@@ -728,4 +734,518 @@ export type MountainFxDir = {
   cellOutlines?: CellOutlineSpec[];
   gravels?: GravelSpec[];
   dusts?: DustSpec[];
+};
+
+// ================================================================== mc-chickenfall Wave A: fx-world (ChickFx.tsx)
+// README with JSON examples: projects/mc-chickenfall/FX.md "## Wave A: fx-world". Frames are shot-local key frames.
+type CV3 = [number, number, number];
+/** a point: a world point, or an actor's feet (+ `off`) */
+export type ChickAnchor = { at?: CV3; actor?: string; off?: CV3 };
+/** N6 the vanilla cloud layer (clouds.png: one pixel = a 12 x 12 x 4 box), drifting -x 0.03 blocks per game tick */
+export type CloudSpec = {
+  /** bottom of the layer in scene y (default 128.33: world 192.33 over a set whose ground top is scene 0 = world 64) */
+  y?: number;
+  /** texel offset [u, v] into clouds.png (picks the pattern; default [0, 0]) */
+  offset?: [number, number];
+  /** half size of the drawn square in blocks around `centre` (default 1200, so no fade edge shows from 1000 up); clouds fade out over its last 40 % */
+  radius?: number;
+  /** [x, z] the layer is centred on (default 0, 0) */
+  centre?: [number, number];
+  /** drift multiplier (default 1 = vanilla); 0 = still */
+  speed?: number;
+  /** frame the drift stops (07: the clouds stop); the layer holds where it is from then on */
+  freeze?: number;
+  /** opacity (default 0.8, vanilla) */
+  opacity?: number;
+  /** punch-throughs: at frame f the cloud cells around the point are forced solid (so it always hits a cloud), a 3 f
+   *  white flash over the picture, and a ring of white puffs at the layer */
+  puffs?: (ChickAnchor & { f: number; flash?: number })[];
+};
+/** N4 a stack of white rings bursting toward the lens from a point (the knockback hit) */
+export type KnockRingSpec = ChickAnchor & {
+  f: number;
+  /** rings (default 6), one every `every` frames (default 2) */
+  n?: number; every?: number;
+  /** frames each ring lives (default 12) */
+  len?: number;
+  /** picture point [x, y] in 0..1 instead of a world point */
+  centre?: [number, number];
+  /** start / end radius in px (default 30 / 1400) */
+  r0?: number; r1?: number;
+  /** stroke width px at r0 (default 10; grows with the ring) */
+  width?: number;
+  color?: string;
+  /** ellipse y squash (default 1 = circle) */
+  squash?: number;
+};
+/** N7 a reach circle on the ground (white line over a dark under-stroke, faint fill): grows in, pulses */
+export type ReachSpec = {
+  centre: CV3; r: number;
+  /** frame it starts growing, frames to full size (default 14) */
+  f: number; grow?: number;
+  /** frame it fades out (absent = stays) */
+  out?: number;
+  /** pulse period in frames (default 24; 0 = none) */
+  pulse?: number;
+  color?: string; width?: number; fill?: number;
+};
+/** N7 a dotted line with a ghost map-marker head: draws on from `from` toward `to`, the head stops at `stop` (a world
+ *  point on the way, e.g. the reach rim) at f1, puffs at `puff` */
+export type DotsSpec = {
+  from?: CV3; fromActor?: string;
+  /** picture start [x, y] 0..1 instead (05: from the frame centre) */
+  fromPx?: [number, number];
+  to: CV3;
+  /** where the head stops (default `to`) */
+  stop?: CV3;
+  f0: number; f1: number;
+  /** frame the head puffs (white pop + gone) */
+  puff?: number;
+  /** frame the whole line fades out */
+  out?: number;
+  /** dot spacing / size in px (default 34 / 12), head size px (default 84; 0 = no head) */
+  gap?: number; dot?: number; head?: number;
+  color?: string;
+  /** added to the world points' y (default 0.2) */
+  lift?: number;
+  /** opacity of the unreachable rest (stop -> to) once the head stops (default 0 = not drawn) */
+  rest?: number;
+};
+/** N7 the vanilla map player marker (map/decorations/player.png) swapping in for an actor; the actor hides at f + 2 */
+export type MarkerSpec = {
+  actor: string; f: number;
+  /** frame it swaps back (actor shows again, marker gone) */
+  out?: number;
+  /** marker size px (default 96) */
+  px?: number;
+  /** heading yaw override (Minecraft yaw, 0 = +z south, 180 = north); default the actor's facing */
+  yaw?: number;
+  /** keep the actor drawn under the marker (default false) */
+  keepActor?: boolean;
+};
+/** N7 arrows pulsing out of an actor or point (07 @drift: the two side arrows) */
+export type PointerSpec = ChickAnchor & {
+  f: number; out?: number;
+  /** screen directions ("left" | "right" | "up" | "down") or world yaws in degrees (numbers) */
+  dirs: ("left" | "right" | "up" | "down" | number)[];
+  /** gap from the point and arrow length in px (default 70 / 90) */
+  gap?: number; len?: number;
+  /** pulse period frames (default 14) */
+  pulse?: number;
+  color?: string;
+};
+/** N7 the vanilla red X (map/decorations/red_x.png), world-anchored, pops in */
+export type CrossSpec = ChickAnchor & { f: number; out?: number; px?: number };
+/** a glint star on a cell (14: gold on THE berry bush; 05: blue-white on the lake) */
+export type CellGlintSpec = {
+  at: CV3; f: number;
+  /** frames (default 14) */
+  len?: number;
+  /** star size in blocks (default 0.9), or `px` for a screen-constant size */
+  size?: number; px?: number;
+  color?: string;
+  /** offset from the cell's bottom corner (default [0.5, 0.85, 0.5]) */
+  off?: CV3;
+  /** repeat every n frames until `until` */
+  every?: number; until?: number;
+};
+/** N10 a cell that moves (hidden from the merged mesh, drawn by the fx): "shake" = a damped wobble from f (a hit),
+ *  "sway" = a gentle endless sway (12: the vine), pivot at the bottom (bush) or top (vine) */
+export type CellShakeSpec = {
+  at: CV3;
+  f?: number;
+  mode?: "shake" | "sway";
+  /** wobble angle in degrees (default shake 9, sway 4), frames (shake default 16) */
+  amt?: number; len?: number;
+  pivot?: "bottom" | "top";
+  /** more hit frames (shake again) */
+  again?: number[];
+  /** draw a vanilla vine (block/vine, one face, foliage tint) in this cell against its `north` | `south` | `east` |
+   *  `west` side instead of the cell's own block (the stager has no multipart blocks, so THE one-cell vine is fx) */
+  vine?: "north" | "south" | "east" | "west";
+  /** vine foliage tint (default jungle "#30bb0b") */
+  tint?: string;
+  /** stay in colour in imagined shots (McPost raidKeep), e.g. THE vine lime on the grey world */
+  keep?: boolean;
+  /** vine relief: px the vine hangs below the cell's bottom (default 5, the texture repeats down), and px a 2nd,
+   *  mirrored, longer fringe plane sits further out (default 1.5); 0 / 0 = flat vanilla one-face vine */
+  hang?: number; layer?: number;
+  /** a top read for a cross plant (berry bush) seen from straight above, where its two planes are edge-on: the cell's
+   *  own texture also laid flat this many px above the cell bottom (true = 11), with a 2nd smaller layer under it */
+  cap?: boolean | number;
+  /** extra static vine faces (the vine entry's texture + tint) on other cells, so the strand reads from a steep camera:
+   *  e.g. over the top and down the outer face of the canopy leaf above THE vine */
+  drape?: { at: CV3; face: "up" | "north" | "south" | "east" | "west" }[];
+};
+/** N10 motes from an impact: "berry" (red berries + leaf bits), "hay" (straw), "splash" (water), "dust", "leaf" */
+export type ImpactSpec = ChickAnchor & {
+  f: number;
+  kind: "berry" | "hay" | "splash" | "dust" | "leaf";
+  /** motes (default 16), speed (default 3), mote size (default 0.12) */
+  n?: number; speed?: number; size?: number;
+  /** keep their colour in an imagined shot (wrapped like a kept actor) */
+  keep?: boolean;
+  /** ground y they land on (default the impact point's y) */
+  ground?: number;
+};
+/** N10 the hurt red flash on an actor (the game's hurt overlay): adds a `hurt` act, no shove unless `dist` */
+export type HurtFlashSpec = { actor: string; f: number; dist?: number;
+  /** a white flash 0..1 on top of the red (the red overlay does not read on a red skin): full 2 f, gone by f + 10 */
+  white?: number };
+/** the vanilla sun (sky/celestial/sun.png, additive) riding the game time */
+export type ChickSunSpec = { size?: number; dist?: number };
+export type ChickFxDir = {
+  /** N11 game time keys [frame, ticks] (linear; 2000 = 08:00, 10400 = 16:24); drives the sun, sky, shadows, cloud drift */
+  gameTime?: [number, number][];
+  clouds?: CloudSpec | false;
+  knockRings?: KnockRingSpec[];
+  reach?: ReachSpec[];
+  dots?: DotsSpec[];
+  markers?: MarkerSpec[];
+  pointers?: PointerSpec[];
+  crosses?: CrossSpec[];
+  cellGlints?: CellGlintSpec[];
+  shakes?: CellShakeSpec[];
+  impacts?: ImpactSpec[];
+  hurtFlash?: HurtFlashSpec[];
+  sun?: ChickSunSpec | boolean;
+  /** camera clip [near, far] (default automatic: far grows with the camera height above 60) */
+  clip?: [number, number];
+  /** fog that opens up with the camera height; default on (false = off) */
+  altFog?: boolean | { near?: number; far?: number };
+};
+/** direction-wide defaults (top of direction.json) */
+export type ChickFxTop = {
+  /** game time at frame 0 of the short when a shot has no gameTime keys (default 2000); it runs at 20 ticks/s */
+  gameTime?: number;
+  /** the cloud layer for every shot (a shot's own `clouds` wins; `clouds: false` = none in that shot) */
+  clouds?: CloudSpec;
+  /** sun azimuth tilt toward -z (north) on the vanilla east-west sun path (default 0.3; 0 = vanilla exact) */
+  sunTilt?: number;
+  /** textures root (default mc-preview/mc-chickenfall/fxtest-tex) */
+  chickTex?: string;
+};
+
+// ---------------------------------------------------------------- mc-joaquin Wave A (fx-actors): JoaquinFx.tsx,
+// mobs/armor.ts; formats + JSON examples in projects/mc-joaquin/FX.md. Frames = KEY frames local to the shot.
+export type JqTier = "leather" | "iron" | "diamond" | "netherite";
+export type JqPiece = "helmet" | "chest" | "legs" | "boots";
+/** an armor change on a frame (the latest key at or before the frame wins; "none" = bare) */
+export type ArmorKey = { f: number; tier: JqTier | "none";
+  /** pieces worn (default all four) */
+  pieces?: JqPiece[];
+  /** leather dye (default vanilla brown "#a06540") */
+  dye?: string };
+/** R1 the enchant glint sweeping over armor pieces and / or the held item between f0 and f1 (5 f fade in / out) */
+export type ArmorGlintSpec = { actor: string; f0: number; f1: number;
+  /** pieces + "held" (default ["helmet"]); "all" = every worn piece */
+  pieces?: (JqPiece | "held")[] | "all";
+  /** colour (default vanilla purple "#9a5cff"; Aqua Affinity blue e.g. "#5c8cff"), strength 0..1 (default 1) */
+  color?: string; k?: number;
+  /** frames per stripe sweep (default 40); the phase runs on the SHORT's frame, so a loop continues across cuts */
+  period?: number };
+/** R3 an item frame on a block face holding an item that turns in 8 notches (45 deg each) */
+export type ItemFrameSpec = {
+  /** the WALL block the frame hangs on, and the side of it (the frame sits on that face) */
+  at: [number, number, number]; face: "-z" | "+z" | "-x" | "+x";
+  /** fx texture key of the item (default "item/iron_sword"); null = an empty frame */
+  item?: string | null;
+  /** [frame, notch] keys: from each key's frame the item clicks to that notch (0..7, may run past 7) in 4 f with an
+   *  overshoot; the notch before the first key is the first key's */
+  rot?: [number, number][];
+  /** pop-in frame (absent = there from the start) */
+  pop?: number;
+  /** frames a white outline pulse starts (12 f each) */
+  pulse?: number[];
+};
+/** R9 a beacon block (glass shell, obsidian base, glowing core) on a 3x3 iron pyramid, with its beam */
+export type BeaconSpec = {
+  /** the beacon's cell (the 3x3 iron layer is drawn under it, y - 1; both must be air in the set) */
+  at: [number, number, number];
+  /** draw the 3x3 iron layer (default true) */
+  pyramid?: boolean;
+  /** false = the set already has the beacon block: draw only the beam + light (no block, no z-fight) */
+  block?: boolean;
+  /** [frame, 0..1] beam keys (eased): the beam shoots up as it goes 0 -> 1 (default on from the start) */
+  beam?: [number, number][];
+  /** beam height in blocks (default 80), colour (default white) */
+  height?: number; color?: string;
+};
+/** R9 haste particles swirling round a mob's arm between f0 and f1 */
+export type HasteSpec = { actor: string; f0: number; f1: number;
+  /** the arm (default "r"), particles (default 14), colour (default haste gold "#d9c043") */
+  arm?: "r" | "l"; n?: number; color?: string };
+/** R10a water rising in a square: the surface goes from y0 to y1 between f0 and f1 (eased); seen from above it is an
+ *  opaque animated water plane; from below the surface reads lighter */
+export type FloodSpec = {
+  /** centre [x, z] and half size in blocks */
+  at: [number, number]; r: number;
+  /** surface heights (world y) and frames; floor = the volume's bottom (default y0) */
+  y0: number; y1: number; f0: number; f1: number; floor?: number;
+  /** tint (default the water colour) and surface opacity seen from above (default 0.92) */
+  color?: string; opacity?: number;
+};
+/** R10b the under-water look for a shot */
+export type UnderwaterSpec = {
+  /** "deep" (default): blue-green grade, light shafts from the surface, floating motes, teal fog;
+   *  "diagram": a pale blue tint only (no shafts / motes / fog) so a big black slab reads in a wide */
+  variant?: "deep" | "diagram";
+  /** [frame, 0..1] keys (eased); default 1 all shot. With `surface` and no keys: on while the camera is under it */
+  keys?: [number, number][];
+  /** the water surface (world y, default 14): shafts hang from it */
+  surface?: number;
+  /** where shafts and motes live: centre [x, y, z] (default [0, 0, 0]) and radius (default 14) */
+  at?: [number, number, number]; r?: number;
+  /** shafts (default 7), motes (default 70), fog per block (default 0.05) */
+  shafts?: number; motes?: number; fog?: number;
+  /** diagram only: the set's water (and backdrop sea) above surface - 0.3 is clipped away, so the seabed reads from
+   *  above; a pale see-through plane of this opacity stands in for the surface (default 0.15; 0 = none) */
+  sea?: number;
+};
+/** R10c bubbles rising from a mob's face from f0 (to f1), one every `every` frames (default 8) */
+export type BubbleSpec = { actor: string; f0: number; f1?: number; every?: number;
+  /** rise speed blocks per frame (default 0.05), life frames (default 45), size (default 0.13) */
+  speed?: number; life?: number; size?: number };
+export type JoaquinFxDir = {
+  /** R1 armor per mob id: a tier for the whole shot, or keys (swap on a cut) */
+  armor?: Record<string, JqTier | "none" | ArmorKey[]>;
+  armorGlint?: ArmorGlintSpec[];
+  itemFrames?: ItemFrameSpec[];
+  beacons?: BeaconSpec[];
+  haste?: HasteSpec[];
+  flood?: FloodSpec[];
+  underwater?: UnderwaterSpec;
+  bubbles?: BubbleSpec[];
+  slabGrow?: SlabGrowSpec[];
+  rimBoxes?: RimBoxSpec[];
+  /** hide the backdrop cloud layer in this shot (Backdrop.tsx) */
+  noClouds?: boolean;
+};
+/** a far-LOD obsidian slab racing out: one square box, half side r0 -> r1 over f0..f1 (eased), y0..y1 block rows;
+ *  its top sits 0.02 under the real blocks' tops, so the real core wins where they overlap */
+export type SlabGrowSpec = { at: [number, number]; r0: number; r1: number; f0: number; f1: number; y0: number; y1: number;
+  /** texture key (default block/obsidian) */
+  tex?: string;
+  /** a glowing front line on the growing edge (colour; default #9a6bff, null = none) */
+  edge?: string | null };
+/** a glowing outline round a block box (cells min..max inclusive): readable edges for black-on-black (the s4-hook core) */
+export type RimBoxSpec = { min: [number, number, number]; max: [number, number, number];
+  /** fade in from this frame (6 f); default = on */
+  f0?: number;
+  /** colour (default #b48cff), bar width in blocks (default 0.06), a point light over the box (intensity, default 0 = none) */
+  color?: string; width?: number; light?: number };
+
+
+// ---- Wave A (itw-03): R1a back-houses (BackHouse.ts, projects/itw-03/FX.md "## R1a back-houses") ----
+/** the size classes: red = Ruby's one red gem block; crib = the baby's slab cradle with fence sides; hut1 1x1x1;
+ *  hut2 1 wide x 2 tall; cottage 2x2; chimney = cottage + chimney (carpenter); doorstep = cottage on a 4-wide
+ *  doorstep base (chief); wade 3x2 (2.96 wide); marta 2x3 three floors + flower-box roof */
+export type BackHouseKind = "red" | "crib" | "hut1" | "hut2" | "cottage" | "chimney" | "doorstep" | "wade" | "marta";
+export type BackHouseSpec = {
+  kind: BackHouseKind;
+  /** wall material (default by kind: oak; doorstep base is always cobble) */
+  wood?: "oak" | "spruce" | "birch" | "cobble" | "stone";
+  /** attach keys [frame, 0|1] (step, no blend): 1 = strapped on the back (default), 0 = not on this figure (R1b hands
+   *  it to a world prop: unstrap / carry / seat). Hook for R1b. */
+  on?: [number, number][];
+  /** hinge keys per named part, [frame, degrees] eased (0 = closed, + = swings out; shutters ~100, door ~85); the
+   *  raw hook R1b's slam / peek / open acts drive. Parts: door, shutter_front, shutter_left, shutter_right,
+   *  shutter_f1..f3 (marta), chimney (no hinge, for puffs) */
+  hinges?: Record<string, [number, number][]>;
+  /** wind rattle of every closed shutter 0..1 (default 0.25: never frozen; rain shots 0.6) */
+  rattle?: number;
+  /** gait bob and stop/turn sway strength (default 1) */
+  sway?: number;
+  /** extra pitch of the house about its bottom strap edge [frame, degrees] eased (+ = tips back); R1b hide / jam roll */
+  tip?: [number, number][];
+  /** extra roll [frame, degrees] eased (+ = to the wearer's left): Wade's 2 deg jam wedge */
+  roll?: [number, number][];
+  /** R1b one-block growth pop: [frame, total extra blocks] steps; each step pops a storey on top on that frame (a 5 f
+   *  anticipation dip before, overshoot, landing sag after). Cottage kinds only (not red / crib) */
+  grow?: [number, number][];
+  /** R1b hinge acts (added on top of `hinges`): open / fling / slam / peek / close with anticipation, overshoot, rattle */
+  shut?: ShutAct[];
+  /** R1b hide: the wearer ducks backward into the house (it drops over him onto his legs), face at a window */
+  hide?: HouseHide;
+  /** R1b unstrap: straps slide off, the house is set down standing as a world prop at `to` */
+  unstrap?: HouseUnstrap;
+};
+/** R1b a hinge act on one part (or several): f = the key moment (fully open / slam contact / cracked open) */
+export type ShutAct = { f: number; part: string | string[]; act: "open" | "fling" | "slam" | "peek" | "close";
+  /** peek: frames held cracked open before it closes (default 12; 0 = stays open); close: frames to shut (default 6) */
+  len?: number;
+  /** strength: open / fling angle x (100 / 115 deg), peek crack x 26 deg, slam rebound x */
+  amt?: number };
+/** R1b hide: duck in over `ein` frames ending on f (anticipation + overshoot); face pops into `window` on `face`;
+ *  out again (bursts out) on f2 */
+export type HouseHide = { f: number; ein?: number; f2?: number; eout?: number;
+  /** frame the face pops into the window (default f + 2); omit window = no face */
+  face?: number; window?: string;
+  /** "out" (default): the house sits on his thighs, legs out underneath (he can walk); "up": legs pulled up, the house on the ground */
+  legs?: "out" | "up";
+  /** how far the face pokes out of the wall (blocks, default 0.14); it slides in behind a shutter that closes on it */
+  poke?: number };
+/** R1b unstrap: straps slide off over the first 45 % of len (default 16), the house moves to `to` (footprint centre on
+ *  the ground, default 0.6 + D/2 behind the feet) facing like the wearer (`facing`, default the wearer's at f) */
+export type HouseUnstrap = { f: number; len?: number; to?: [number, number, number]; facing?: number };
+/** R1b a detached house as a world prop: carried by helpers (path), shoved into a hole, seated flush (seat) */
+export type HousePropSpec = {
+  /** the house (kind, wood, hinges, shut, grow, rattle) */
+  spec: BackHouseSpec;
+  /** footprint-centre path keys (at = bottom centre on the ground / in the hole; facing like a wearer: its FRONT
+   *  looks the other way; hidden) */
+  path: { f: number; at: [number, number, number]; facing?: number; ease?: string; hidden?: boolean }[];
+  /** the flush slam on f: the path's last key arrives on f; anticipation hitch back, slam, squash and rebound */
+  seat?: { f: number; amt?: number };
+  /** carried: a step bob while it moves (0..1, default 0.5) */
+  bob?: number;
+  /** imagined house: pale, see-through (opacity 0.5 x fade), no shadow */
+  ghost?: boolean;
+  /** ghost fade keys [[frame, 0..1]] (eased; default always 1) */
+  fade?: [number, number][];
+};
+/** the R1a direction field: `backHouses: {mobId: BackHouseSpec}` per shot; R1b `houseProps: {id: HousePropSpec}` */
+export type Itw03FxDir = {
+  backHouses?: Record<string, BackHouseSpec>;
+  houseProps?: Record<string, HousePropSpec>;
+};
+
+
+// ---- Wave A (itw-03) mud: R3 mudslide (MudSlide.tsx, projects/itw-03/FX.md "## R3 mudslide"; owner fx-mud) ----
+/** [frame, value] keys, optional 3rd = the ease INTO this key: "inOut" (default) | "linear" | "in" | "out" */
+export type MudKey = [number, number] | [number, number, "linear" | "inOut" | "in" | "out"];
+/** a tree (log + leaves) standing on the slope at x, z before the slide; it rides the sheet as a point of it
+ *  (z inside [front[0], zTop]) and tilts by `tilt` degrees (default 25) as it travels, wobbling while it churns */
+export type MudTreeSpec = { x: number; z: number; kind?: "oak" | "birch"; h?: number; yaw?: number; tilt?: number; seed?: number };
+export type MudSpec = {
+  /** the baked gully shell: tops[iz][ix] = feet y of cell (x0 + ix, z0 + iz); gully[iz] = inclusive cell x range of
+   *  the gully floor in that row (build_mudtest.py bakes it from w0.surface / w0.gully, the crack trench taken out) */
+  ground: { x0: number; z0: number; tops: number[][]; gully: [number, number][] };
+  /** world z of the sheet's upper end (the crack line, default 40) and of the stop face (the wall's north face, 9) */
+  zTop?: number; zStop?: number;
+  /** [frame, world z of the front centre] keys (eased per key); the edges lag `tongue` (default 2.2) blocks up-slope;
+   *  keys may run past zStop (e.g. 6.5) so the edges catch up and the whole front presses on the face */
+  front: MudKey[];
+  /** [frame, mud depth in blocks] keys: 0 = no sheet drawn (the slope before it breaks loose); ~1.5 sliding */
+  depth: MudKey[];
+  /** the impact frame (front centre at zStop): pile-up against the face (rise + overshoot, slump, settle), splash,
+   *  spatter on the face, churn dies away. Absent = no hit (sliding shots) */
+  hit?: number;
+  /** pile height at the face in blocks (default 4; wall top is 10, nothing comes over) */
+  pile?: number; tongue?: number;
+  trees?: MudTreeSpec[];
+  /** [frame, degrees] shiver of the standing trees before they ride (the groan in 22); trees show even at depth 0 */
+  shiver?: MudKey[];
+  /** boulders + uprooted bushes churning in the front roll (default 16), splash clots (130), face spatter (40) */
+  rocks?: number; splash?: number; spatter?: number;
+  /** tint multiplied on the wet dark-brown texture (default #ffffff); seed of the lumps (default 1) */
+  color?: string; seed?: number;
+  /** self-light of the mud texture so it reads at night (0 = off, default; 0.4-0.8 reads without looking lit) */
+  glow?: number;
+};
+/** the R3 direction field: `mud: MudSpec` per shot */
+export type Itw03MudDir = { mud?: MudSpec };
+
+
+// ---- Wave A (itw-04) fx-actors: snow, eggs, volley, powder slump, sniffer egg, boots (Itw04Fx.tsx, mobs/armor.ts;
+type I4V3 = [number, number, number];
+// projects/itw-04/FX.md). Every field optional; a shot without them draws as before. ----
+export type EggColor = "white" | "brown" | "blue";
+/** R3 one egg: vanilla item sprite (item/egg, brown_egg, blue_egg) drawn `size` tall (0.3, hero 0.35), resting at `at`
+ *  (the egg's BOTTOM point; keep it +0.01 over the surface) or flying along `path` (PathKey `arc` = the throw's peak),
+ *  spinning `spin` turns/s while it moves; `end` is what happens on landing */
+export type EggSpec = { color: EggColor; at?: I4V3; path?: { f: number; at: I4V3; arc?: number; ease?: import("./direction").EaseName }[];
+  size?: number; spin?: number;
+  /** shown from / hidden after (default the whole shot) */
+  f0?: number; f1?: number;
+  /** plop = it bursts into two shell halves + a snow puff; hatch = a wobble (10 f before), it splits, a poof (key the
+   *  baby mob to appear on f); sink = it slides under the powder over 8 f with a fwump puff, the hole closes */
+  end?: { f: number; kind: "plop" | "hatch" | "sink" };
+  /** the surface y under it for puffs and the sink (default the path's last y) */
+  floor?: number };
+/** R3 the egg volley: n eggs launched one after another between f0 and f1 from `from` points (crowd hands), on arcs
+ *  to random spots in the `to` box (y = the powder top), colour mix, each sinking with a puff on landing */
+export type VolleySpec = { f0: number; f1: number; n?: number; from: I4V3[]; to: { min: I4V3; max: I4V3 };
+  /** flight time range in frames (default [16, 26]), arc peak above the higher end (default 3), size (0.3) */
+  flight?: [number, number]; arc?: number; size?: number;
+  /** colour weights [white, brown, blue] (default [1, 1, 1]); seed (default 1) */
+  mix?: [number, number, number]; seed?: number;
+  /** a share of the eggs aimed through this lens point instead (they fly past / over the camera), 0..1 (default 0.15) */
+  lens?: I4V3; lensShare?: number };
+/** R2 snowfall: light flakes (density ~0.3) or driving snow (1 + drive), [frame, 0..1] keys scale it */
+export type SnowfallSpec = { density?: number; keys?: [number, number][];
+  /** wind push in blocks per second [x, z] (driving snow ~[4, -1]); flake size (default 0.06); radius (default 22) */
+  drive?: [number, number]; size?: number; radius?: number;
+  /** powder sparkle: tiny glints twinkling on a surface box [x0, z0, x1, z1] at y (n, default 60) */
+  sparkle?: { y: number; box: [number, number, number, number]; n?: number } };
+/** R4 the pour-back slump: dug cells (block coords) refill from the sides with falling powder, from f over len (20 f)
+ *  to `amt` of the cell (1 = full, 0.5 = half); cells fill in order `every` f apart (default 0) */
+export type SlumpSpec = { f: number; cells: I4V3[]; amt?: number; len?: number; every?: number };
+/** R5 the giant sniffer egg (vanilla block textures): bottom centre on `path`; stage keys [[frame, 0 | 1 | 2]];
+ *  `bounces` = contact frames (stretch before, squash 0.72 on contact, wobble after); `hatch` = it splits (top half
+ *  lifts and tips off, poof) */
+export type SnifferEggSpec = { path: { f: number; at: I4V3; arc?: number; ease?: import("./direction").EaseName; rot?: I4V3 }[];
+  stage?: [number, number][]; bounces?: number[]; hatch?: number; size?: number;
+  /** a rocking wobble [[frame, 0..1]] (eased), a held tumble spin in turns/s while it flies (default 0) */
+  rock?: [number, number][]; spin?: number };
+/** R6 boots on one actor (needs `armor` with pieces ["boots"]): scale = the boot drawn this much bigger about the
+ *  foot (Flint-size boots on Ruby 0.9 / 0.75 = 1.2, shafts gape), flop 0..1 = the heel slides out 0.08 and snaps
+ *  back each step, leave = from f the boot on `side` stays behind (it is hidden; place a `bootProps` boot there) */
+export type BootSpec = { scale?: number; flop?: number; leave?: { f: number; side: "r" | "l" } };
+/** R6 the boots as a 3D prop (the worn mesh, never the item sprite): one or a pair, on a path (feet = bottom) */
+export type BootPropSpec = { path: { f: number; at: I4V3; ease?: import("./direction").EaseName; rot?: I4V3; facing?: number }[];
+  pair?: boolean; dye?: string; scale?: number; f0?: number; f1?: number };
+export type Itw04FxDir = {
+  eggs?: EggSpec[]; volley?: VolleySpec[]; snowfall?: SnowfallSpec; slumps?: SlumpSpec[];
+  snifferEggs?: SnifferEggSpec[]; boots?: Record<string, BootSpec>; bootProps?: BootPropSpec[];
+  /** R8 small textured box props (snowman, folded blanket, open gate leaves), moved by path keys */
+  blockProps?: BlockPropSpec[];
+};
+/** R8 a box prop: textured boxes (fx-store keys) about a path point (bottom centre, `facing` yaw deg, `rot` deg). Each
+ *  box: `size` [w, h, d] blocks, `off` = its bottom centre from the point, `tex` one key for all faces or
+ *  `faces` {top, bottom, side, front (+z)}, `color` a tint (no texture = flat colour), `uv` texture repeat [u, v]. */
+export type BlockPropSpec = { path: { f: number; at: I4V3; ease?: import("./direction").EaseName; rot?: I4V3; facing?: number; hidden?: boolean }[];
+  boxes: { size: I4V3; off?: I4V3; tex?: string; faces?: { top?: string; bottom?: string; side?: string; front?: string }; color?: string; uv?: [number, number] }[];
+  f0?: number; f1?: number; shadow?: boolean };
+
+// ---- Wave A (mc-thunder) fx: R11 crafting grid icon (ThunderHud.tsx); R3 zombified piglin + R4 charged creeper are
+// a model and acts (mobs/models.ts, mobs/thunder.ts: `charged`, `swordUp`); R11 hand items in PLAYER_ITEM_TEX
+export type ThunderFxDir = {
+  /** R11 the game's 3x3 crafting grid as a pixel UI screen overlay (no words): slots fill on their frames with item
+   *  icons, the result slot last, a white flash on `flash` (projects/mc-thunder/FX.md "## R11") */
+  craftGrid?: import("./ThunderHud").CraftGridSpec;
+  /** mc-thunder gait fix (opt-in, old shorts unchanged): mob path legs never drop to idle on a key frame (dense
+   *  2-frame keys flickered walk/idle), and the leg cycle + swing follow the distance walked and the speed (no foot
+   *  skating). direction.ts pathAt(..., sync) + mobs/Mob.tsx poseMob */
+  gaitSync?: boolean;
+  /** vanilla motion (opt-in, old shorts unchanged; new projects set it in anim/project.json): humanoid legs and arms swing
+   *  straight from the shoulder / hip like the game's HumanoidModel (no knee or elbow bend, no sprint lean, bob or arm
+   *  pump), a stride between the old stroll and the game's (walk 0.62, sprint 0.81 x the swing), the game's arm bob at
+   *  idle with no body sway, and a head that turns now and then and holds (mobs/Mob.tsx poseMob / headAngles) */
+  motion?: "vanilla";
+};
+
+// ---- Wave A (mc-tinted) fx: B2 `unlit` box (no sky light inside a sealed tinted-glass house) and B8 `actionBar`
+// (TintedFx.tsx, projects/mc-tinted/FX.md); B1 tinted glass = the existing translucent block path + POV item
+export type TintedFxDir = {
+  /** B2 a box no sky light reaches: faces looking into it lose the sun and keep `level` of the sky light; torches /
+   *  rims / `rim` still light it; beams clip at it (TintedFx.tsx) */
+  unlit?: import("./TintedFx").UnlitSpec;
+  /** B8 the game's action-bar line (DOM, vanilla font + drop shadow, no box), centred lines on f0 */
+  actionBar?: import("./TintedFx").ActionBarSpec;
+  /** per-shot sun direction (moves the sun light, its shadows and the backdrop sun disc): `az` compass bearing the sun
+   *  shines FROM (0 north -z, 90 east +x, 180 south +z, 270 west -x), `el` degrees above the horizon. Absent = the
+   *  preset / cycle / gameTime sun as before (VoxelWorld.tsx sunAimDir) */
+  sunAim?: import("./VoxelWorld").SunAim;
+};
+
+// ---- Wave A (mc-villager) fx: R2 happy ghast + boat, R4 minecart + rails, R6 portal plane, R7 thrown splash potion,
+// R11 moving sunlit ground edge, R5 silhouette (VillagerFx.tsx); R3 trade GUI + difficulty button (VillagerHud.tsx);
+// R1 zombie villager model (mobs/models.ts), R5 `headShake` act (mobs/villager.ts). projects/mc-villager/FX.md
+export type VillagerFxDir = import("./VillagerFx").VillagerFxDir & {
+  /** R3 the trade GUI (DOM panel, own layout, y 10-55 %): portrait flip, rows, price chip strike, cursor, item fly,
+   *  emerald drain, gold row frames (VillagerHud.tsx) */
+  tradeGui?: import("./VillagerHud").TradeGuiSpec;
+  /** R3 the "Difficulty: Normal" -> "Hard" button: a 6 f roll + red pulse (VillagerHud.tsx) */
+  difficulty?: import("./VillagerHud").DifficultySpec;
 };

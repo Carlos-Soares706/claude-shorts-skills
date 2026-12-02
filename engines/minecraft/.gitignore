@@ -9,3 +9,5 @@ public/mc-preview/
 *.mp4
 __pycache__/
 .cache/
+# your own usage calibration (token_report.py calibrate)
+scripts/mcshort/usage_calib.json

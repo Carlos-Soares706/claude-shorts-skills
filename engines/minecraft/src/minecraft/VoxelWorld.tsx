@@ -33,6 +33,10 @@ export const useMcWorld = (dir: string): LoadedWorld | null => {
       const world = (await (await fetch(staticFile(`${dir}/world.json`))).json()) as CompiledWorld;
       // optional: the land beyond the set (Backdrop.tsx)
       const backdrop = await fetch(staticFile(`${dir}/backdrop.json`)).then((r) => (r.ok ? (r.json() as Promise<BackdropSpec>) : null)).catch(() => null);
+      // per-block tint override (mc-chickenfall: the jungle's deeper green): `tints` {block id: "#rrggbb"} in
+      // world.json or backdrop.json replaces the manifest tint of every tinted block with that id (set + backdrop cells)
+      const tints = { ...(backdrop as { tints?: Record<string, string> } | null)?.tints, ...(world as { tints?: Record<string, string> }).tints };
+      for (const b of world.blocks) if (b.tint && tints[b.id]) b.tint = tints[b.id];
       const loader = new THREE.TextureLoader();
       const entries = await Promise.all(Object.entries(world.textures).map(async ([k, t]) => {
         const tex = await loader.loadAsync(staticFile(`${dir}/${t.file}`));
@@ -128,7 +132,7 @@ const BlockMeshes: React.FC<{ lw: LoadedWorld; exclude?: Set<string> }> = ({ lw,
       if (!textures[flow]) continue; // older compiled worlds: the box fluid below
       // solids from the FULL set: a cell drawn by an fx layer (a block popping in next to the lake) still holds the
       // fluid level up, so the surface does not slope down into it
-      const solid = (x: number, y: number, z: number) => { const k = `${x},${y},${z}`, nb = at.get(k) ?? full().get(k); return !!nb && nb.shape !== "fluid"; };
+      const solid = (x: number, y: number, z: number) => { const k = `${x},${y},${z}`, nb = at.get(k) ?? full().get(k); return !!nb && nb.shape === "cube"; }; // only full cubes hide a water face (a lily pad, a plant, a slab do not)
       const { geometry, keys } = fluidGeometry(f.cells, solid, f.block.tint ?? "#ffffff", still, flow);
       const mats = keys.map((k) => makeMaterial(f.block, k, textures[k.tex]));
       out.push(<mesh key={`fluid:${id}`} geometry={geometry} material={mats} receiveShadow renderOrder={1} />);
@@ -216,10 +220,35 @@ export const cycleLook = (base: SkyLook, cycle: number): SkyLook => {
     sunI: L(base.sunI, n.sunI) * (1 - 0.85 * Math.sin(Math.PI * k)), sunDir, blockLight: L(base.blockLight, n.blockLight) };
 };
 
+/** mc-chickenfall N11: vanilla game time. The celestial angle (0 = noon) of `ticks` (24000 a day, 0 = sunrise) */
+export const celestialAt = (ticks: number) => {
+  const d0 = (((ticks / 24000 - 0.25) % 1) + 1) % 1, d1 = 0.5 - Math.cos(d0 * Math.PI) / 2;
+  return (d0 * 2 + d1) / 3;
+};
+/** the direction toward the sun at `ticks`: the vanilla east (+x) to west path, its plane tilted `tilt` rad toward -z */
+export const sunDirAt = (ticks: number, tilt = 0.3): [number, number, number] => {
+  const th = celestialAt(ticks) * Math.PI * 2;
+  return [-Math.sin(th), Math.cos(th) * Math.cos(tilt), -Math.cos(th) * Math.sin(tilt)];
+};
+export type GameTime = { ticks: number; tilt?: number };
+/** the day look at a game time: the sun where the game puts it (so shadows swing and shorten), warmer as it gets low,
+ *  dusk and moonlit night once it is under the horizon */
+export const timeLook = (base: SkyLook, t: GameTime): SkyLook => {
+  const sd = sunDirAt(t.ticks, t.tilt), e = sd[1], n = SKY.night;
+  const k = 1 - sm01(-0.18, 0.02, e);                                    // night
+  const warm = sm01(0.7, 0.08, e) * (1 - k);                               // low sun
+  const L = (x: number, y: number) => x + (y - x) * k;
+  const day = { ...base, sun: mixC(base.sun, "#ffc27a", 0.65 * warm), fog: mixC(base.fog, "#f2c49a", 0.35 * warm), sky: mixC(base.sky, "#7f9fe0", 0.2 * warm),
+    sunI: base.sunI * (1 - 0.25 * warm), hemi: base.hemi * (1 - 0.15 * warm) };
+  const sunDir: [number, number, number] = k > 0.5 ? [-sd[0], -sd[1], -sd[2]] : [sd[0], Math.max(0.04, sd[1]), sd[2]];
+  return { ...day, sky: mixC(day.sky, n.sky, k), fog: mixC(day.fog, n.fog, k), hemiSky: mixC(day.hemiSky, n.hemiSky, k), hemiGround: mixC(day.hemiGround, n.hemiGround, k),
+    hemi: L(day.hemi, n.hemi), sun: mixC(day.sun, n.sun, k), sunI: L(day.sunI, n.sunI) * (1 - 0.85 * Math.sin(Math.PI * k)), sunDir, blockLight: L(day.blockLight, n.blockLight) };
+};
+
 /** N4 storm: dark grey overcast, flat low light (no shadows to speak of), fog closing in */
 export const STORM: SkyLook = { sky: "#59626e", fog: "#6c7480", fogNear: 18, fogFar: 90, hemiSky: "#b8c2cc", hemiGround: "#4a4a48", hemi: 1.35, sun: "#c8d0dc", sunI: 0.3, sunDir: [-0.45, 1, -0.6], blockLight: 0 };
 /** weather over a shot: storm 0..1 (the look blends to STORM), glow 0..1 (a lightning flicker lights sky and fill) */
-export type Weather = { storm: number; glow: number };
+export type Weather = { storm: number; glow: number; /** mc-thunder F1 far-view clearing 0..1 (Weather.tsx stormFarK) and the camera's distance to its look point */ far?: number; farD?: number };
 const weatherLook = (base: SkyLook, w: Weather): SkyLook => {
   const k = w.storm, L = (x: number, y: number) => x + (y - x) * k;
   let out = k <= 0 ? base : { ...base, sky: mixC(base.sky, STORM.sky, k), fog: mixC(base.fog, STORM.fog, k), hemiSky: mixC(base.hemiSky, STORM.hemiSky, k),
@@ -240,20 +269,32 @@ const overrideLook = (base: SkyLook, o: LightOverride): SkyLook => {
   return out as SkyLook;
 };
 
-const Lights: React.FC<{ lw: LoadedWorld; cycle?: number; weather?: Weather; light?: LightOverride }> = ({ lw, cycle, weather, light }) => {
+/** mc-tinted: a per-shot sun direction. `az` = compass bearing the sun shines FROM in degrees (0 north -z, 90 east +x,
+ *  180 south +z, 270 west -x), `el` = degrees above the horizon. The default day sun is about { az: 323, el: 53 } */
+export type SunAim = { az: number; el: number; /** mc-villager R5: keyed elevation [[frame, deg]] (shot-local, eased), wins over `el` */ elKeys?: [number, number][] };
+export const sunAimDir = (s: SunAim): [number, number, number] => {
+  const a = (s.az * Math.PI) / 180, e = (Math.max(1, Math.min(90, s.el)) * Math.PI) / 180;
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
+};
+
+const Lights: React.FC<{ lw: LoadedWorld; cycle?: number; weather?: Weather; light?: LightOverride; time?: GameTime; sunAim?: SunAim }> = ({ lw, cycle, weather, light, time, sunAim }) => {
   const world = lw.world;
   const far = !!backdropSpec(lw);
-  const base = cycle === undefined ? SKY[world.sky.preset] : cycleLook(SKY[world.sky.preset], cycle);
+  const preset = SKY[world.sky.preset];
+  const base = time ? timeLook({ ...preset, sky: world.sky.skyColor ?? preset.sky, fog: world.sky.fogColor ?? preset.fog }, time) : cycle === undefined ? preset : cycleLook(preset, cycle);
   const wk = weather && (weather.storm > 0 || weather.glow > 0) ? weather : null;
   const look0 = wk ? weatherLook(base, wk) : base;
   const lo = light && light.k > 0 ? light : null;
-  const look = lo ? overrideLook(look0, lo) : look0;
+  const look1 = lo ? overrideLook(look0, lo) : look0;
+  const look = sunAim ? { ...look1, sunDir: sunAimDir(sunAim) } : look1;
   const { scene } = useThree();
-  const own = cycle === undefined && !wk && !(lo && (lo.to.sky || lo.to.fog));
+  const own = cycle === undefined && !time && !wk && !(lo && (lo.to.sky || lo.to.fog));
   const sky = own ? world.sky.skyColor ?? look.sky : look.sky, fog = own ? world.sky.fogColor ?? look.fog : look.fog;
   // with land beyond the set the fog reaches further: hills read as layers fading into the horizon
   let fogNear = (lo?.to.fogNear !== undefined ? look.fogNear : world.sky.fogNear) ?? (far ? look.fogNear + 5 : look.fogNear), fogFar = (lo?.to.fogFar !== undefined ? look.fogFar : world.sky.fogFar) ?? (far ? look.fogFar + 50 : look.fogFar);
   if (wk) { fogNear += (STORM.fogNear - fogNear) * wk.storm; fogFar += (STORM.fogFar - fogFar) * wk.storm; }
+  // mc-thunder F1: a far camera's storm fog starts near its look point and clears well past it
+  if (wk?.far && wk.farD) { const D = wk.farD; fogNear += (Math.max(fogNear, D * 0.6) - fogNear) * wk.far; fogFar += (Math.max(fogFar, D * 1.7 + 40) - fogFar) * wk.far; }
   useLayoutEffect(() => {
     scene.background = new THREE.Color(sky);
     scene.fog = new THREE.Fog(fog, fogNear, fogFar);
@@ -294,7 +335,7 @@ export const CameraRig: React.FC<{ shot: CamShot }> = ({ shot }) => {
     cam.position.set(...shot.position);
     cam.fov = shot.fov;
     cam.near = 0.05;
-    cam.far = 400;
+    cam.far = shot.position[1] > 300 ? shot.position[1] * 3 : 400; // mc-thunder R12: high top-down preview stills (y 640) reach the map plane; every older still keeps 400
     cam.lookAt(...shot.lookAt);
     cam.updateProjectionMatrix();
   });
@@ -302,12 +343,12 @@ export const CameraRig: React.FC<{ shot: CamShot }> = ({ shot }) => {
 };
 
 /** the world; `actors` adds the set's mobs, props and cast (Actors.tsx) */
-export const VoxelWorld: React.FC<{ lw: LoadedWorld; actors?: React.ReactNode; exclude?: Set<string>; /** G3 time-lapse: days elapsed */ cycle?: number; /** N4 storm / lightning */ weather?: Weather; /** Wave B per-shot light override */ light?: LightOverride }> = ({ lw, actors, exclude, cycle, weather, light }) => (
+export const VoxelWorld: React.FC<{ lw: LoadedWorld; actors?: React.ReactNode; exclude?: Set<string>; /** G3 time-lapse: days elapsed */ cycle?: number; /** N4 storm / lightning */ weather?: Weather; /** Wave B per-shot light override */ light?: LightOverride; /** mc-chickenfall N11 game time */ time?: GameTime; /** mc-joaquin: hide backdrop clouds */ noClouds?: boolean; /** mc-tinted per-shot sun direction */ sunAim?: SunAim }> = ({ lw, actors, exclude, cycle, weather, light, time, noClouds, sunAim }) => (
   <>
-    <Lights lw={lw} cycle={cycle} weather={weather} light={light} />
+    <Lights lw={lw} cycle={cycle} weather={weather} light={light} time={time} sunAim={sunAim} />
     <TextureClock lw={lw} />
     <BlockMeshes lw={lw} exclude={exclude} />
-    <Backdrop lw={lw} storm={weather?.storm} glow={weather?.glow} />
+    <Backdrop lw={lw} storm={weather?.storm} glow={weather?.glow} noClouds={noClouds} />
     {actors}
   </>
 );

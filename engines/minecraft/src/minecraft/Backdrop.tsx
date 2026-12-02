@@ -10,13 +10,13 @@ import React, { useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { blockGeometry } from "./geometry";
 import { makeMaterial, type LoadedWorld } from "./VoxelWorld";
-import { buildBackdrop, fbm, specFor, type BackdropSpec } from "./backdropLand";
+import { buildBackdrop, decodeMapLayer, fbm, specFor, type BackdropSpec, type FarMapSpec, type MapLayer } from "./backdropLand";
 
 export type { BackdropSpec };
 /** the backdrop's spec for this world (null = none) */
 export const backdropSpec = (lw: LoadedWorld) => specFor(lw.world, lw.backdrop);
 
-export const Backdrop: React.FC<{ lw: LoadedWorld; /** N4: storm clouds go dark grey; a lightning glow lights them */ storm?: number; glow?: number }> = ({ lw, storm = 0, glow = 0 }) => {
+export const Backdrop: React.FC<{ lw: LoadedWorld; /** N4: storm clouds go dark grey; a lightning glow lights them */ storm?: number; glow?: number; /** mc-joaquin: hide the backdrop cloud layer in this shot */ noClouds?: boolean }> = ({ lw, storm = 0, glow = 0, noClouds = false }) => {
   const built = useMemo(() => { const s = backdropSpec(lw); return s ? buildBackdrop(lw.world, s) : null; }, [lw]);
   const meshes = useMemo(() => {
     if (!built) return [];
@@ -34,6 +34,9 @@ export const Backdrop: React.FC<{ lw: LoadedWorld; /** N4: storm clouds go dark 
       out.push(mesh);
     }
     if (built.sea && built.sea.quads.length) out.push(seaMesh(built.sea, lw));
+    const sp = backdropSpec(lw);
+    const holes = (built as { holes?: Set<string> }).holes;
+    if (sp?.mode === "map" && sp.map && holes) out.push(...mapPlanes(sp.map, holes, lw));
     if (built.clouds) for (const layer of built.cloudLayers) {
       // the game's clouds: flat 12x4x12 slabs in a noise pattern, drifting nowhere (still frames read better)
       const [x0, x1, z0, z1] = built.rect, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, span = built.R + 120, C = 12;
@@ -53,6 +56,7 @@ export const Backdrop: React.FC<{ lw: LoadedWorld; /** N4: storm clouds go dark 
     return out;
   }, [built, lw.textures]);
   for (const o of meshes) if (o.userData.cloud) {
+    o.visible = !noClouds;
     const m = (o as THREE.InstancedMesh).material as THREE.MeshLambertMaterial;
     m.color.set("#ffffff").lerp(new THREE.Color("#5c626b"), storm);
     m.emissive.set("#ffffff").lerp(new THREE.Color("#4a5059"), storm).lerp(new THREE.Color("#dde6ff"), glow * storm);
@@ -85,6 +89,101 @@ const seaMesh = (sea: { y: number; quads: [number, number, number][]; block: imp
   const mesh = new THREE.Mesh(g, makeMaterial(sea.block, { tex: key, overlay: false }, lw.textures[key]));
   mesh.receiveShadow = true; mesh.renderOrder = 1;
   return mesh;
+};
+
+/** N12 (mc-chickenfall) far land: the baked colour map as flat ground planes at spec.y, lit like the voxel tops
+ *  (Lambert, normal up, the same sun shadows), with the set's grass texture as per-block detail so the plane reads
+ *  as blocks up close and as the same colour as the voxels from far away (both mipmapped the same way).
+ *  near layer: one quad, a hole (alpha 0) under every column the set (or a sunk backdrop cell) has; far layer: a ring
+ *  of 4 quads around the near one; then a flat-colour ring out to outerR. No two planes overlap (no z-fighting). */
+const mapPlanes = (spec: FarMapSpec, holes: Set<string>, lw: LoadedWorld): THREE.Object3D[] => {
+  const Y = spec.y ?? -0.02, out: THREE.Object3D[] = [];
+  const src = lw.textures[spec.detail?.tex ?? "block/grass_block_top"];
+  let detail: THREE.Texture, mean = 1;
+  if (src) {
+    detail = src.clone();
+    detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
+    detail.repeat.set(1, 1); detail.offset.set(0, 0);
+    detail.needsUpdate = true;
+    mean = spec.detail?.mean ?? 1;
+  } else {
+    detail = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    detail.needsUpdate = true;
+  }
+  // quads: corners A (xa, za), B (xb, za), C (xb, zb), D (xa, zb); triangles A D C, A C B face up
+  const quads = (list: [number, number, number, number][], L?: MapLayer) => {
+    const pos: number[] = [], nrm: number[] = [], uv: number[] = [];
+    for (const [xa, xb, za, zb] of list) {
+      const P = [[xa, za], [xa, zb], [xb, zb], [xa, za], [xb, zb], [xb, za]];
+      for (const [x, z] of P) {
+        pos.push(x, Y, z); nrm.push(0, 1, 0);
+        uv.push(L ? (x - L.x0) / (L.w * L.s) : 0, L ? (z - L.z0) / (L.h * L.s) : 0);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.computeBoundingSphere();
+    return g;
+  };
+  const layerMesh = (L: MapLayer, rects: [number, number, number, number][], cut: boolean) => {
+    const { rgba } = decodeMapLayer(L, spec.pal);
+    if (cut) for (const k of holes) {
+      const [x, z] = k.split(",").map(Number), i = Math.floor((x - L.x0) / L.s), j = Math.floor((z - L.z0) / L.s);
+      if (i >= 0 && j >= 0 && i < L.w && j < L.h) rgba[(j * L.w + i) * 4 + 3] = 0;
+    }
+    const tex = new THREE.DataTexture(rgba, L.w, L.h, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 16;
+    tex.needsUpdate = true;
+    const m = new THREE.MeshLambertMaterial({ map: tex });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.detailMap = { value: detail };
+      sh.uniforms.detailMean = { value: mean };
+      sh.uniforms.mapSize = { value: new THREE.Vector2(L.w, L.h) };
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vMapWorld;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMapWorld = (modelMatrix * vec4(transformed, 1.0)).xz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vMapWorld;\nuniform sampler2D detailMap;\nuniform float detailMean;\nuniform vec2 mapSize;")
+        .replace("#include <map_fragment>", [
+          // the hole + detail strength from the exact base texel (mips would erode the holes), the colour mipmapped
+          "ivec2 mapTexel = clamp(ivec2(floor(vMapUv * mapSize)), ivec2(0), ivec2(mapSize) - 1);",
+          "float mapDetail = texelFetch(map, mapTexel, 0).a;",
+          "if (mapDetail < 0.002) discard;",
+          "vec3 mapCol = texture2D(map, vMapUv).rgb;",
+          "float mapDt = texture2D(detailMap, vMapWorld).r / detailMean;",
+          "diffuseColor.rgb *= mapCol * mix(1.0, mapDt, mapDetail);",
+        ].join("\n"));
+    };
+    m.customProgramCacheKey = () => "mc-farmap";
+    const mesh = new THREE.Mesh(quads(rects, L), m);
+    mesh.receiveShadow = true; mesh.castShadow = false;
+    return mesh;
+  };
+  const N = spec.near, nx0 = N.x0, nx1 = N.x0 + N.w * N.s, nz0 = N.z0, nz1 = N.z0 + N.h * N.s;
+  out.push(layerMesh(N, [[nx0, nx1, nz0, nz1]], true));
+  if (spec.under) {
+    // R13b (mc-villager) opt-in: a flat ground-colour plane 0.5 under the near layer, so a sub-pixel slit at the
+    // set edge (seen from 1,000+ up) shows ground, never the sky
+    const g = quads([[nx0, nx1, nz0, nz1]]); g.translate(0, -0.5, 0);
+    const u = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: spec.under === true ? spec.pal[0][0] : spec.under }));
+    u.receiveShadow = true; out.push(u);
+  }
+  const ring = (ax0: number, ax1: number, az0: number, az1: number, bx0: number, bx1: number, bz0: number, bz1: number): [number, number, number, number][] =>
+    [[ax0, ax1, az0, bz0], [ax0, ax1, bz1, az1], [ax0, bx0, bz0, bz1], [bx1, ax1, bz0, bz1]];
+  let ox0 = nx0, ox1 = nx1, oz0 = nz0, oz1 = nz1;
+  if (spec.far) {
+    const F = spec.far;
+    ox0 = F.x0; ox1 = F.x0 + F.w * F.s; oz0 = F.z0; oz1 = F.z0 + F.h * F.s;
+    out.push(layerMesh(F, ring(ox0, ox1, oz0, oz1, nx0, nx1, nz0, nz1), false));
+  }
+  const R = spec.outerR ?? 20000;
+  const outer = new THREE.Mesh(quads(ring(-R, R, -R, R, ox0, ox1, oz0, oz1)), new THREE.MeshLambertMaterial({ color: spec.outer ?? spec.pal[0][0] }));
+  outer.receiveShadow = true;
+  out.push(outer);
+  return out;
 };
 
 const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;

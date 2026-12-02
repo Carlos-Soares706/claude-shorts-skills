@@ -15,6 +15,7 @@
 // sit only takes the right arm. Body offsets (drop, lean, roll, twist, step) move the whole figure about the hips;
 // legs are posed against world vertical (a lean does not swing the feet off the floor).
 import * as THREE from "three";
+import { fallWeights } from "./chick";
 
 export type ActKind = "tap" | "wave" | "talk" | "point" | "headDrop" | "nod" | "doubleTake" | "shrug" | "lift" | "reach" | "pose"
   | "punch" | "place" | "knock" | "press" | "idea" | "frame" | "hipsHands" | "armsCrossed" | "headGrab" | "panicJump"
@@ -37,7 +38,51 @@ export type ActKind = "tap" | "wave" | "talk" | "point" | "headDrop" | "nod" | "
   //   careTap (a small careful tap, can glance off), stomp, tumble (down a stair polyline, mobs/itw2.ts moves the body),
   //   peek (the mob's silhouette glows through blocks), mine / windup (a pickaxe hit / the wind-up top, also first person)
   | "curl" | "kick" | "wriggle" | "fists" | "sneeze" | "scream" | "armsUp" | "carry" | "careTap" | "stomp" | "tumble"
-  | "peek" | "mine" | "windup";
+  | "peek" | "mine" | "windup"
+  // mc-chickenfall Wave A (here + mobs/chick.ts + Actors.tsx + FirstPerson.ts; formats in projects/mc-chickenfall/FX.md
+  // "## Wave A: mobs")
+  //   the fall rig (player): rise (launched, spinning), windmill (apex flail), fall (tip-over + belly-down skydive,
+  //   fluttering), tuck (steer dive), lean (bank toward a point); any mob: snap (head snap to a point), far (minimum
+  //   size on screen + tag in px), ghost (pale see-through), strobe (copies along a path; Actors.tsx)
+  //   chickens: flap (vanilla air flap), wings (spread up), peck, peckLunge (the hit back)
+  //   player acts 16-20: land, patChest, lookHands, footTest, shuffle, twitch, pump, palms, bounce, sitTap, lookUp
+  //   first person (FirstPerson.ts): fist (cocked fist up), attack (vanilla empty-hand swing), fpDown (both hands)
+  | "rise" | "windmill" | "fall" | "tuck" | "lean" | "snap" | "far" | "ghost" | "strobe"
+  | "flap" | "wings" | "peck" | "peckLunge"
+  | "land" | "patChest" | "lookHands" | "footTest" | "shuffle" | "twitch" | "pump" | "palms" | "bounce" | "sitTap" | "lookUp"
+  | "fist" | "attack" | "fpDown"
+  // mc-joaquin Wave A: drag = under water, feet on the floor, the arms drift and sway slowly (`side` = one arm only)
+  | "drag"
+  // itw-03 Wave A R4 (projects/itw-03/FX.md "## R4 climb + move acts"): climb (hand over hand up a wall face, `target` =
+  // a point on the face, `every` f per grip, `height` = blocks climbed over len), scramble (the same up a post, faster,
+  // knees high), hang (both hands on a coping edge `target`, legs dangling, lets go after len), balance (arms out on a
+  // rail, wobble, `n` hops every `every`, `hop` high), crouchRun (deep crouch scuttle, `crouch` 0..1), backWalk (walking
+  // backward: looks over the `side` shoulder, arms out, feet planted first)
+  | "climb" | "scramble" | "hang" | "balance" | "crouchRun" | "backWalk"
+  // itw-03 finish: kneel = down on the left knee, right foot planted, a hand on the right knee, breathing (len = hold)
+  | "kneel"
+  // itw-04 Wave A R7 (projects/itw-04/FX.md "## R7 acts"): sniff (poke + tilt, three nose twitches with breath puffs,
+  // the head snaps to `target` on f with a 2 f overshoot; `quick` = the 4 f snap-only re-target), brushSand (wrist
+  // sweeps side to side with the brush, `crouch` 0..1), ride (piggyback on the `on` carrier's back; Actors.tsx moves it)
+  | "sniff" | "brushSand" | "ride"
+  // mc-thunder Wave A (mobs/thunder.ts; projects/mc-thunder/FX.md): charged (a creeper's blue swirl shell from f,
+  // crackles in over 4 f, pulses; `len` + `eout` fade it, `amt` brightness), swordUp (zombified piglin: the sword arm
+  // high, the other forward, `ein` / `len` / `eout`)
+  | "charged" | "swordUp"
+  // mc-thunder F1 (witch): potion (the right arm out of the cross, a splash potion in the hand; `color`, `amt` shake,
+  // `ein` / `len` / `eout`), potionThrow (wind-up from f-14, release on f, flies `len` f to `to` with a splash)
+  | "potion" | "potionThrow"
+  // mc-tinted B1b (FirstPerson.ts; projects/mc-tinted/FX.md "### B1b"): present = first person only: the held item
+  // dips, then rises to the centre of the frame (in place on f, over `ein`, default 10), bobs while held `len`, turns
+  // `turn` deg (default 90) from `turnAt` (default f + 4) over `turnLen` (default 24), lowers back over `eout` (10)
+  | "present"
+  // mc-villager Wave A (VillagerFx.tsx headShakeYaw; projects/mc-villager/FX.md "## R5"): headShake = any mob (villager,
+  // zombie villager, player): `n` eased side-to-side head swings (default 3) from f over `len` (default 18 f), `amt`
+  // deg (default 32), the swings shrinking; reads "no"
+  | "headShake"
+  // mc-villager pass 3 (06a): handsBehindBack = humanoid: both hands tucked behind the back (hiding something),
+  // eased in over `ein` (default 7, small overshoot), held `len` (default 24) with a shifty sway, out over `eout` (10)
+  | "handsBehindBack";
 /** a full-body pose: arm / leg euler offsets (rad, model space ZYX) and joint bends (rad; elbows - = forearm forward,
  *  knees + = shin back), head [yaw, pitch]. Poses blend by weight (normalised when they overlap). */
 export type Joints = {
@@ -99,6 +144,27 @@ export type Act = {
   path?: [number, number, number][]; fs?: number[]; slam?: number; f2?: number;
   /** place: the block's texture name ("cobblestone", "gold_block") shown in the hand from the wind-up to the contact */
   block?: string;
+  // ---- mc-chickenfall Wave A fields (projects/mc-chickenfall/FX.md "## Wave A: mobs")
+  /** rise: yaw spin in turns per second (default 0.5; eases out with eout and stays where it ends) */
+  spin?: number;
+  /** strobe: spacing of the copies along the path in blocks (default 3.92), frames between copies (default 1.5), the
+   *  copy index kept after f2 (default the last), indices left out, what the last copy does ("poof") */
+  gap?: number; rate?: number; keep?: number; skip?: number[]; last?: "poof" | "hold";
+  /** far: minimum body height on screen in px at 1080 x 1920 (0 = no cheat), the name tag's text height in px */
+  minPx?: number; tagPx?: number;
+  /** far: pin the mob's centre to this screen point ([x %, y %]) at `dist` blocks in front of the lens */
+  screen?: [number, number];
+  /** ghost: saturation kept 0..1 (default 0.3) */
+  sat?: number;
+  // ---- itw-04 Wave A fields
+  /** sniff: the snap-only re-target (no wind-up, 4 f, for two cues under 14 f apart) */
+  quick?: boolean;
+  /** ride: the carrier's mob id */
+  on?: string;
+  // ---- mc-tinted B1b (present)
+  /** present: the item's yaw turn in deg (default 90; + = its front turns to the right), its start frame (default
+   *  f + 4) and length in frames (default 24) */
+  turn?: number; turnAt?: number; turnLen?: number;
 };
 
 const sm = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
@@ -121,12 +187,14 @@ export type ActOffsets = {
   /** leg euler offsets, knee bends, and the leg weight (how much of the walk swing / idle knee to drop) */
   rLeg: [number, number, number]; lLeg: [number, number, number]; rKn: number; lKn: number; legW: number;
   /** whole figure: drop (blocks, + up), lean (rad, + forward, about the hips), roll (rad, + to its left), twist (rad,
-   *  + = turns to its left), step along its facing (blocks, + forward) */
-  body: { dy: number; pitch: number; roll: number; yaw: number; fwd: number };
+   *  + = turns to its left), step along its facing (blocks, + forward), side step (blocks, + = to its left) */
+  body: { dy: number; pitch: number; roll: number; yaw: number; fwd: number; lat?: number };
   /** the head turned to a point (lookCam, punch): yaw / pitch the head reaches, blended over the idle look by w */
   look: { yaw: number; pitch: number; w: number } | null;
   /** hand digits 0..1: thumb up (thumbsUp), index finger up (idea) */
   digits: { rThumb: number; lThumb: number; rFinger: number; lFinger: number };
+  /** itw-04: head roll (rad, + = tilts to its left), the sniff tilt */
+  headRoll?: number;
 };
 
 // ------------------------------------------------------------------ geometry
@@ -139,7 +207,8 @@ type Body = ActOffsets["body"];
 /** mob-local (feet origin, y up, forward +z) -> world, through the body offsets (same nesting as Mob.tsx) */
 const bodyMatrix = (at: THREE.Vector3, yawRad: number, b: Body) => {
   const yaw = yawRad + b.yaw;
-  const fwd = new THREE.Vector3(Math.sin(yawRad), 0, Math.cos(yawRad)).multiplyScalar(b.fwd);
+  const fwd = new THREE.Vector3(Math.sin(yawRad), 0, Math.cos(yawRad)).multiplyScalar(b.fwd)
+    .add(new THREE.Vector3(Math.cos(yawRad), 0, -Math.sin(yawRad)).multiplyScalar(b.lat ?? 0));
   const outer = new THREE.Matrix4().compose(at.clone().add(fwd).add(new THREE.Vector3(0, b.dy, 0)), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(1, 1, 1));
   const tilt = new THREE.Matrix4().makeTranslation(0, HIP, 0)
     .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(b.pitch, 0, b.roll)))
@@ -175,6 +244,8 @@ const mix4 = (a: A4, b: A4, k: number): A4 => [a[0] + (b[0] - a[0]) * k, a[1] + 
 export const POSES = {
   /** hand on the hip, elbow out */
   hips: [0.2, -1.5708, 1.05, -1.75] as A4,
+  /** mc-villager: right hand tucked behind the back (left = mir) */
+  behindR: [0.45, -2.6, 0.25, -1.5] as A4,
   /** right forearm across the chest (under), left over it */
   crossR: [-1.38, -0.68, 1.6, -1.53] as A4, crossL: [-1.35, 0.56, -1.56, -1.55] as A4,
   /** hands on the sides of the head, elbows wide */
@@ -215,7 +286,7 @@ const tumbleEnd = (a: Act) => tumbleTimes(a).rollEnd;
 export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vector3, yawRad: number, armY: number, zombie = false): ActOffsets | null => {
   if (!acts?.length) return null;
   const o: ActOffsets = { r: [0, 0, 0], l: [0, 0, 0], head: [0, 0], rW: 0, lW: 0, rE: 0, lE: 0, rLeg: [0, 0, 0], lLeg: [0, 0, 0], rKn: 0, lKn: 0, legW: 0,
-    body: { dy: 0, pitch: 0, roll: 0, yaw: 0, fwd: 0 }, look: null, digits: { rThumb: 0, lThumb: 0, rFinger: 0, lFinger: 0 } };
+    body: { dy: 0, pitch: 0, roll: 0, yaw: 0, fwd: 0, lat: 0 }, look: null, digits: { rThumb: 0, lThumb: 0, rFinger: 0, lFinger: 0 } };
   const add = (side: "r" | "l", v: [number, number, number], w: number, elbow = 0) => {
     const a = o[side]; a[0] += v[0] * w; a[1] += v[1] * w; a[2] += v[2] * w;
     if (side === "r") { o.rW = Math.max(o.rW, w); o.rE += elbow * w; } else { o.lW = Math.max(o.lW, w); o.lE += elbow * w; }
@@ -233,7 +304,7 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
   /** add on top of a channel (gesture wiggles), at weight w */
   const plus = (c: Ch, v: number[], w: number) => { if (w <= 0) return; for (let i = 0; i < 4; i++) ch[c][i] += v[i] * w; chW[c] = Math.max(chW[c], Math.min(1, w)); };
   const B = o.body;
-  const body = (dy: number, pitch: number, roll = 0, yaw = 0, fwd = 0) => { B.dy += dy; B.pitch += pitch; B.roll += roll; B.yaw += yaw; B.fwd += fwd; };
+  const body = (dy: number, pitch: number, roll = 0, yaw = 0, fwd = 0, lat = 0) => { B.dy += dy; B.pitch += pitch; B.roll += roll; B.yaw += yaw; B.fwd += fwd; B.lat = (B.lat ?? 0) + lat; };
   /** a squat with the feet planted: thighs forward by a, knees 2a, hips drop 0.75 (1 - cos a); weight k */
   const squat = (a: number, k: number) => {
     if (k <= 0) return;
@@ -257,6 +328,43 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
   const sorted = [...acts].sort((a, b) => a.f - b.f);
   /** "hold": the ITEM arm pose weight per hand (mc-raid) */
   const holdK = { r: 0, l: 0 };
+  // mc-chickenfall: the fall rig's limbs (mobs/chick.ts moves the body), the base layer under every other act
+  if (!zombie) {
+    const W = fallWeights(acts, frame);
+    if (W.on) {
+      const t = frame, amt = acts.find((a) => a.kind === "fall")?.amt ?? 1;
+      // rise: upright, arms down and out, flailing a little, legs together dangling
+      if (W.rise > 0) {
+        const fr = (ph: number): A4 => [-0.25 + 0.3 * Math.sin(t * 0.45 + ph), 0.1 * Math.sin(t * 0.31 + ph), 0.4 + 0.18 * Math.sin(t * 0.37 + ph), -0.35 - 0.2 * Math.sin(t * 0.5 + ph)];
+        set("r", fr(0), W.rise); set("l", mir(fr(2.1)), W.rise);
+        set("rl", [0.06 * Math.sin(t * 0.4), 0, 0.04, 0.2 + 0.12 * Math.sin(t * 0.4)], W.rise); set("ll", [0.06 * Math.sin(t * 0.4 + 2), 0, -0.04, 0.2 + 0.12 * Math.sin(t * 0.4 + 2)], W.rise);
+      }
+      // windmill: the arms circle in opposite phases (out to the sides), the legs bicycle
+      if (W.wind > 0) {
+        const ph = t * 0.45, lp = t * 0.5;
+        set("r", [-ph % (2 * Math.PI), 0, 0.3, -0.2], W.wind); set("l", mir([-(ph + Math.PI) % (2 * Math.PI), 0, 0.3, -0.2]), W.wind);
+        set("rl", [-0.5 - 0.45 * Math.sin(lp), 0, 0.05, 0.9 + 0.6 * Math.cos(lp)], W.wind);
+        set("ll", [-0.5 - 0.45 * Math.sin(lp + Math.PI), 0, -0.05, 0.9 + 0.6 * Math.cos(lp + Math.PI)], W.wind);
+      }
+      // fall: the belly-down skydive (arms out, elbows bent, forearms forward; thighs back and apart, shins up), every
+      // limb fluttering in the wind; the head looks ahead
+      if (W.fall > 0) {
+        const f = amt;
+        const ar = (ph: number): A4 => [-0.35 + 0.08 * f * Math.sin(t * 1.1 + ph), 1.85 + 0.05 * f * Math.sin(t * 0.8 + ph), 1.35 + 0.07 * f * Math.sin(t * 0.9 + ph * 1.7), -1.45 + 0.1 * f * Math.sin(t * 1.3 + ph)];
+        set("r", ar(0), W.fall); set("l", mir(ar(1.9)), W.fall);
+        set("rl", [0.25 + 0.07 * f * Math.sin(t * 0.8), 0, 0.3, 1.2 + 0.12 * f * Math.sin(t * 1.4)], W.fall);
+        set("ll", [0.25 + 0.07 * f * Math.sin(t * 0.8 + 2.3), 0, -0.3, 1.2 + 0.12 * f * Math.sin(t * 1.4 + 1.1)], W.fall);
+        o.head[1] += -0.5 * W.tip;
+      }
+      // tuck: arms back along the body, legs together, a head-down dive
+      if (W.tuck > 0) {
+        const fl = 0.05 * Math.sin(t * 1.2);
+        set("r", [0.35 + fl, 0, 0.18, -0.1], W.tuck); set("l", mir([0.35 - fl, 0, 0.18, -0.1]), W.tuck);
+        set("rl", [0.1 + fl, 0, 0.03, 0.15], W.tuck); set("ll", [0.1 - fl, 0, -0.03, 0.15], W.tuck);
+        o.head[1] += -0.25 * W.tuck;
+      }
+    }
+  }
   // pass 1: everything but the aimed swings
   for (const a of sorted) {
     const t = frame - a.f, k = a.amt ?? 1, side = a.side ?? "r", len = a.len ?? 0;
@@ -324,6 +432,17 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
         body(0.006 * w, -0.03 * w, 0.025 * sh * w); o.head[0] += 0.06 * sh * w; o.head[1] += -0.05 * w;
         break;
       }
+      case "handsBehindBack": {
+        // mc-villager 06a: shoulders tuck, both arms swing back and in, hands meet behind the back; chest out, a shifty
+        // look side to side while held
+        const ein = a.ein ?? 7, eout = a.eout ?? 10;
+        const w = env(t, ein, len || 24, eout, 1.3) * k, tuck = bump((t + ein + 4) / 6) * k;
+        set("r", [0.25, 0, 0.2, -0.2], tuck); set("l", mir([0.25, 0, 0.2, -0.2]), tuck);
+        set("r", POSES.behindR, w); set("l", mir(POSES.behindR), w);
+        const sh = t > 0 ? Math.sin(t * 0.12) : 0;
+        body(0.008 * w, -0.05 * w, 0.015 * sh * w); o.head[0] += 0.12 * sh * w; o.head[1] += -0.04 * w;
+        break;
+      }
       case "headGrab": {
         // a flinch (2 f), hands snap to the head (overshoot), head shakes in panic, settling
         const w = env(t, 4, len || 18, 10, 2.0) * k, fl = bump((t + 7) / 4) * k;
@@ -350,6 +469,20 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
         set("l", mir([-2.75 - 0.35 * wv, 0.05, 0.42 - 0.28 * wv, -0.35]), w);
         body(dy * w, -0.04 * w, 0.04 * Math.sin(t * 0.4) * w);
         o.head[1] += -0.18 * w; o.head[0] += 0.32 * Math.sin(t * 0.33) * w;
+        break;
+      }
+      case "drag": {
+        // under water, feet on the floor: the free arm(s) drift up and sway slowly as if dragged by the water, a slow
+        // body sway; `side` "r"/"l" = only that arm (the other keeps mining), default both. Held for len (default the
+        // rest of the shot), ein / eout blends (10 / 12)
+        const w = env(t, a.ein ?? 10, len || 9999, a.eout ?? 12) * k;
+        if (w <= 0) break;
+        const p1 = Math.sin(t * 0.09), p2 = Math.sin(t * 0.09 + 1.9);
+        const arm = (q: number, r: number): A4 => [-0.35 + 0.18 * q, 0.08 * r, 0.32 + 0.14 * r, -0.3 - 0.15 * q];
+        if (!a.side || a.side === "r") set("r", arm(p1, p2), w);
+        if (!a.side || a.side === "l") set("l", mir(arm(p2, p1)), w);
+        body(0, 0.03 * Math.sin(t * 0.06) * w, 0.025 * Math.sin(t * 0.05) * w);
+        o.head[1] += 0.03 * Math.sin(t * 0.07) * w;
         break;
       }
       case "wipeBrow": {
@@ -526,7 +659,7 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
   }
   // itw-02 Wave A: baby beats, stomp, tumble, the carry's reach squat (after pass 1, so they layer over a sit)
   if (!zombie) for (const a of sorted) {
-    const t = frame - a.f, k = a.amt ?? 1, len = a.len ?? 0;
+    const t = frame - a.f, k = a.amt ?? 1, len = a.len ?? 0, side = a.side ?? "r";
     switch (a.kind) {
       case "curl": {
         // knees to the chest, arms hugging them, back rounded, head tucked; held len, then uncurls over eout (default
@@ -659,6 +792,241 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
         body(0, -0.06 * w, 0, (side === "r" ? -0.18 : 0.18) * w);
         break;
       }
+      // ---------------------------------------------------------------- mc-chickenfall Wave A player acts (16-20)
+      case "land": {
+        // dropping in upright (arms up, legs ready), the impact on f: a deep squat with the arms flung down and out, a
+        // head dip, held len, then up again with an overshoot (stand up in the bush)
+        const len2 = a.len ?? 10, eout = a.eout ?? 14;
+        if (t < -12 || t > len2 + eout + 8) break;
+        if (t < 0) {
+          const w = sm((t + 12) / 6) * k;
+          set("r", [-2.6, 0, 0.4, -0.25], w); set("l", mir([-2.6, 0, 0.4, -0.25]), w);
+          set("rl", [-0.3, 0.04, 0.05, 0.55], w); set("ll", [-0.22, -0.04, -0.05, 0.45], w);
+          o.head[1] += 0.25 * w;
+          break;
+        }
+        const hit = over(c01(t / 3), 2.2), up = t > len2 ? sm((t - len2) / eout) : 0;
+        const a1 = 1.25 * hit * (1 - up) * k;
+        squat(a1, 1);
+        body(0.03 * bump((t - len2 - eout * 0.6) / 8) * k, 0.38 * a1);
+        const arm = mix4([-2.6, 0, 0.4, -0.25], [-0.55, 0, 0.55, -0.35], c01(t / 4));
+        const armW = 1 - up;
+        set("r", arm, armW * k); set("l", mir(arm), armW * k);
+        o.head[1] += (0.35 * bump(t / 10) + 0.15 * (1 - up)) * k;
+        break;
+      }
+      case "footTest": {
+        // toe prods with one foot (the head down watching it), arms out a little, swaying over the standing leg
+        const w = env(t, 6, len || 24, 8) * k;
+        if (w <= 0) break;
+        const L: Ch = side === "r" ? "rl" : "ll", sg = side === "r" ? 1 : -1;
+        const tap = Math.max(0, Math.sin((Math.max(0, t) * 2 * Math.PI) / 8));
+        set(L, [-0.15 - 0.3 * tap, 0, 0.06 * sg, 0.1 + 0.5 * tap], w);
+        set("r", [-0.15, 0, 0.35 + 0.05 * Math.sin(t * 0.3), -0.3], w * 0.9); set("l", mir([-0.15, 0, 0.35 + 0.05 * Math.sin(t * 0.3 + 1), -0.3]), w * 0.9);
+        body(0, 0.08 * w, -0.05 * sg * w + 0.02 * Math.sin(t * 0.25) * w);
+        o.head[1] += 0.45 * w;
+        break;
+      }
+      case "shuffle": {
+        // one sideways step: the lead leg swings out and plants on f, the body slides over (-6..+6), the trail leg
+        // follows (f..f + 6); the body keeps the new place (body.lat) after the act
+        const D = (a.dist ?? 0.5) * k;
+        if (t < -6) break;
+        const lat = D * sm((t + 6) / 12);
+        const lead = D * sm((t + 6) / 6), trail = D * sm(t / 6);
+        const Lc: Ch = D > 0 ? "ll" : "rl", Tc: Ch = D > 0 ? "rl" : "ll";
+        const angOf = (foot: number) => -Math.atan2(foot - lat, 0.75);
+        const liftL = bump((t + 6) / 6), liftT = bump(t / 6);
+        if (t < 14) {
+          const ww = 1 - sm((t - 8) / 6);
+          set(Lc, [-0.1 * liftL, 0, angOf(lead), 0.55 * liftL], ww); set(Tc, [-0.1 * liftT, 0, angOf(trail), 0.55 * liftT], ww);
+          const spread = Math.max(Math.abs(angOf(lead)), Math.abs(angOf(trail)));
+          body(-0.75 * (1 - Math.cos(spread)) * ww, 0, -0.05 * Math.sign(D) * (liftL - liftT));
+          set("r", [0, 0, 0.18 + 0.1 * liftT, -0.2], 0.6 * ww); set("l", mir([0, 0, 0.18 + 0.1 * liftL, -0.2]), 0.6 * ww);
+        }
+        body(0, 0, 0, 0, 0, lat);
+        break;
+      }
+      case "twitch": {
+        // a hurt jerk: one leg jerks up, the arms flinch out, the head dips; decays over ~10 f (the red flash: "hurt")
+        if (t < 0 || t > 16) break;
+        const j = (t < 2 ? sm(t / 2) : Math.exp(-(t - 2) / 4)) * k, sg = side === "r" ? 1 : -1;
+        set(side === "r" ? "rl" : "ll", [-0.55, 0, 0.05 * sg, 1.1], j);
+        set("r", [-0.4, 0, 0.45, -0.7], j); set("l", mir([-0.4, 0, 0.45, -0.7]), j);
+        o.head[1] += 0.25 * j; body(0.03 * j, 0.1 * j, 0.06 * sg * j);
+        break;
+      }
+      case "pump": {
+        // the triumph pump: both fists punched up (overshoot), pumping, knees bouncing, chin up
+        const w = env(t, 5, len || 30, 10, 1.6) * k;
+        if (w <= 0) break;
+        const P = a.every ?? 10, n = a.n ?? Math.max(1, Math.round((len || 30) / P));
+        const ph = t > 0 && t < n * P ? Math.abs(Math.sin((t * Math.PI) / P)) : 0;
+        // a wide V so the fists punch up beside the head, never in front of the face (an arm raised past horizontal
+        // swings outward with rz < 0 on the right: the same z turn that splays a hanging arm out crosses a raised one in)
+        set("r", [-2.85 + 0.4 * ph, 0, -0.5 + 0.1 * ph, -0.15 - 0.55 * ph], w); set("l", mir([-2.85 + 0.4 * ph, 0, -0.5 + 0.1 * ph, -0.15 - 0.55 * ph]), w);
+        squat(0.12 + 0.18 * ph, w);
+        o.head[1] += -0.25 * w; body(0.02 * w * (1 - ph), -0.05 * w);
+        break;
+      }
+      case "bounce": {
+        // a knee bounce (on top of whatever the arms do)
+        const w = env(t, 4, len || 30, 8) * k;
+        if (w > 0) squat(0.1 + 0.12 * Math.abs(Math.sin(t * 0.32)), w);
+        break;
+      }
+      case "sitTap": {
+        // sitting on the ground, one knee up, the foot tapping fast; ein 0 = the pose pops in (a cut)
+        const ein = a.ein ?? 14, eo = a.eout;
+        if (t < -ein) break;
+        let kk = ein > 0 && t < 0 ? sm((t + ein) / ein) : 1;
+        if (eo !== undefined && len) kk *= eo > 0 ? 1 - sm((t - len) / eo) : t > len ? 0 : 1;
+        if (kk <= 0) break;
+        sitPose(kk, k);
+        const up = sm((kk - 0.6) / 0.4) * k, L: Ch = side === "r" ? "rl" : "ll";
+        const tap = t > 0 ? Math.max(0, Math.sin((t * 2 * Math.PI) / 7)) : 0;
+        set(L, [-2.3 - 0.12 * tap, 0, 0.04 * (side === "r" ? 1 : -1), 2.3 + 0.12 * tap], up);
+        if (t > 0) body(0.004 * Math.sin(t * 0.18) * kk, 0.01 * Math.sin(t * 0.18) * kk);
+        break;
+      }
+      case "lookUp": {
+        // the head tips back (to a point, or straight up), the body leans back a little
+        const w = env(t, a.ein ?? 8, len || 30, a.eout ?? 10, 1.2) * k;
+        if (w <= 0) break;
+        if (a.target) {
+          const neck = new THREE.Vector3(0, 1.5, 0).add(at);
+          const d = new THREE.Vector3(...a.target).sub(neck).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yawRad);
+          o.look = { yaw: Math.atan2(d.x, d.z), pitch: Math.max(-0.8, -Math.atan2(d.y, Math.hypot(d.x, d.z))), w: Math.min(1, w) };
+        } else o.head[1] += -0.65 * w;
+        body(0, -0.07 * w);
+        break;
+      }
+      // ---- itw-03 R4: the legs / body of the climb + move acts (the hands of climb / scramble / hang are aimed in pass 2)
+      case "climb": case "scramble": {
+        const w = env(t, 4, len || 24, 6) * k;
+        if (w <= 0) break;
+        const sc = a.kind === "scramble", e = a.every ?? (sc ? 3 : 4), hold = 1.4 * e;
+        // the left knee climbs with the right hand: up while that hand reaches, pushing down while it holds
+        for (const [c, off] of [["ll", 0], ["rl", e]] as const) {
+          const th = (((t - off) % (2 * e)) + 2 * e) % (2 * e);
+          const s = th < hold ? 1 - th / hold : sm((th - hold) / (2 * e - hold));
+          set(c, [sc ? -0.5 - 0.8 * s : -0.25 - 0.75 * s, 0, c === "rl" ? 0.05 : -0.05, sc ? 0.8 + 1.1 * s : 0.4 + 1.0 * s], w);
+        }
+        body(0, (sc ? 0.2 : 0.08) * w);
+        o.head[1] += -0.3 * w;
+        break;
+      }
+      case "hang": {
+        const w = env(t, 4, len || 20, 4) * k;
+        if (w <= 0) break;
+        // dangling: a small pendulum that dies out, toes loose; looks down at the ledge before letting go
+        const sw = Math.sin(t * 0.25) * Math.exp(-Math.max(0, t) / 30);
+        set("rl", [0.12 * sw, 0, 0.04, 0.15 + 0.05 * Math.sin(t * 0.3)], w); set("ll", [0.12 * sw - 0.05, 0, -0.04, 0.2 + 0.05 * Math.sin(t * 0.3 + 1)], w);
+        body(0, 0.05 * sw * w);
+        o.head[1] += (t > (len || 20) - 8 ? 0.35 * sm((t - (len || 20) + 8) / 5) : -0.15) * w;
+        break;
+      }
+      case "balance": {
+        const w = env(t, 6, len || 30, 8) * k;
+        if (w <= 0) break;
+        // arms out wide, see-sawing against a body wobble (never still); hops: squat, air, landing squash
+        const roll = 0.06 * Math.sin(t * 0.21) + 0.03 * Math.sin(t * 0.53 + 1);
+        set("r", [-0.1, 0, 1.3 - roll * 2, -0.2 - 0.1 * Math.sin(t * 0.3)], w); set("l", mir([-0.1, 0, 1.3 + roll * 2, -0.2 - 0.1 * Math.sin(t * 0.3 + 1)]), w);
+        body(0, 0, roll * w);
+        const e = a.every ?? 14, air = Math.min(e - 4, 8), hop = a.hop ?? 0.3;
+        for (let i = 0; i < (a.n ?? 0); i++) {
+          const tt = t - i * e;
+          if (tt >= -3 && tt < 0) squat(0.35 * sm((tt + 3) / 3), w * sm((tt + 3) / 2));
+          else if (tt >= 0 && tt < air) { const u = tt / air; body(hop * 4 * u * (1 - u) * w, 0); set("rl", [-0.3 * bump(u), 0, 0.04, 0.7 * bump(u)], w); set("ll", [-0.2 * bump(u), 0, -0.04, 0.6 * bump(u)], w); }
+          else if (tt >= air && tt < air + 5) squat(0.3 * bump((tt - air) / 5), w * bump((tt - air) / 5));
+        }
+        o.head[1] += 0.12 * w;
+        break;
+      }
+      case "crouchRun": {
+        const w = env(t, 6, len || 30, 8) * k;
+        if (w <= 0) break;
+        // a deep squat with its own quick short stride (feet under the hips), leaning forward, arms tucked and pumping
+        const c = a.crouch ?? 1, A = 1.05 * c, ph = t * 0.9;
+        set("rl", [-A + 0.35 * Math.sin(ph), 0, 0.05, 2 * A - 0.3 + 0.35 * Math.max(0, Math.cos(ph))], w);
+        set("ll", [-A + 0.35 * Math.sin(ph + Math.PI), 0, -0.05, 2 * A - 0.3 + 0.35 * Math.max(0, Math.cos(ph + Math.PI))], w);
+        body((-HIP * (1 - Math.cos(A)) + 0.02 * Math.abs(Math.sin(ph))) * w, 0.6 * c * w);
+        set("r", [-0.9 + 0.25 * Math.sin(ph + Math.PI), 0, 0.15, -1.2], w); set("l", mir([-0.9 + 0.25 * Math.sin(ph), 0, 0.15, -1.2]), w);
+        o.head[1] += -0.45 * c * w;
+        break;
+      }
+      case "sniff": {
+        // wind-up -12..0 (poke 12 deg forward + 8 deg tilt, three twitches at -9 / -6 / -3), the snap on f (2 f, overshoot),
+        // the look held len (default 14) then eased off over eout (10); quick: only the snap, from -4
+        if (!a.target) break;
+        const hold = a.len ?? 14, eo = a.eout ?? 10;
+        if (t < (a.quick ? -4 : -12) || t > hold + eo) break;
+        const neck = new THREE.Vector3(0, 1.5, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yawRad).add(at);
+        const d = new THREE.Vector3(...a.target).sub(neck).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yawRad);
+        const yaw = Math.atan2(d.x, d.z), pitch = -Math.atan2(d.y, Math.hypot(d.x, d.z));
+        if (!a.quick) {
+          const poke = (t < 0 ? sm((t + 12) / 3) : 1 - sm(t / 3)) * k;
+          let tw = 0;
+          for (const ft of [-9, -6, -3]) tw += bump((t - ft) / 2);
+          o.head[1] += (0.21 * poke + 0.5 * tw * poke * 0.12) * (t < 0 ? 1 : 1 - sm(t / 3));
+          o.headRoll = (o.headRoll ?? 0) + 0.14 * poke;
+          body(-0.01 * tw * poke, 0.06 * poke, 0, 0, 0.02 * poke);
+        }
+        if (t >= (a.quick ? -4 : 0)) {
+          const u = a.quick ? (t + 4) / 4 : t / 2;
+          const p = u < 1 ? sm(u) : 1 + 0.16 * Math.exp(-(u - 1) * 1.6) * Math.sin((u - 1) * 2.2 + 1.2) - 0.16 * Math.exp(-(u - 1) * 1.6) * Math.sin(1.2) * 0;
+          const ovr = u < 1 ? 0.18 * sm(u) * u : 0.18 * Math.exp(-(u - 1) * 1.4);
+          const w = (t > hold ? 1 - sm((t - hold) / eo) : 1) * k;
+          o.look = { yaw: yaw * (Math.min(p, 1) + ovr), pitch: pitch * (Math.min(p, 1) + ovr * 0.5), w: Math.min(1, w * Math.min(1, u * 1.5 + 0.3)) };
+        }
+        break;
+      }
+      case "brushSand": {
+        // kneel-height reach to the sand, the brush hand sweeping side to side (wrist, 10 f a sweep), head down watching
+        const w = env(t, 8, len || 40, 8) * k;
+        if (w <= 0) break;
+        const sw = Math.sin((Math.max(0, t) * 2 * Math.PI) / 10), cr = a.crouch ?? 0.5;
+        squat(0.9 * cr * w, w);
+        body(0, (0.25 + 0.2 * cr) * w, 0, 0.04 * sw * w);
+        set(side, side === "r" ? [-1.05 - 0.1 * Math.abs(sw), 0.38 * sw, 0.12, -0.55] : mir([-1.05 - 0.1 * Math.abs(sw), 0.38 * sw, 0.12, -0.55]), w);
+        const o2: Ch = side === "r" ? "l" : "r";
+        set(o2, o2 === "r" ? [-0.7, 0, 0.2, -0.8] : mir([-0.7, 0, 0.2, -0.8]), w * 0.8);
+        o.head[1] += 0.45 * w; o.head[0] += 0.08 * sw * w;
+        break;
+      }
+      case "ride": {
+        // the piggyback seat: thighs forward and splayed round the carrier's waist, shins hooked back, arms forward over
+        // the carrier's shoulders, leaning back a little (head pitched to compensate); Actors.tsx moves it on the back
+        const ein = a.ein ?? 6, w = env(t, ein, len || 1e9, a.eout ?? 8) * k;
+        if (w <= 0) break;
+        const sway = 0.04 * Math.sin(t * 0.21);
+        set("rl", [-1.3, 0.62, 0.12, 1.45 + sway], w); set("ll", [-1.3, -0.62, -0.12, 1.45 - sway], w);
+        set("r", [-1.15 + sway, 0.1, 0.42, -0.45], w); set("l", mir([-1.15 - sway, 0.1, 0.42, -0.45]), w);
+        body(0, -0.28 * w);
+        o.head[1] += 0.24 * w;
+        break;
+      }
+      case "kneel": {
+        const w = env(t, 8, len || 40, 8) * k;
+        if (w <= 0) break;
+        // right thigh forward level, shin straight down; left knee on the ground, shin back flat; hips drop one shin
+        const br = 0.015 * Math.sin(t * 0.18);
+        set("rl", [-1.5, 0, 0.06, 1.5], w); set("ll", [0.05, 0, -0.05, 1.52], w);
+        body((-(HIP / 2) * (1 - Math.cos(1.5)) + br) * w, 0.12 * w);
+        set("r", [-0.75 + 0.04 * Math.sin(t * 0.2), 0, 0.12, -0.7], w); set("l", mir([-0.25 + 0.05 * Math.sin(t * 0.2 + 1), 0, 0.12, -0.5]), w);
+        o.head[1] += 0.18 * w;
+        break;
+      }
+      case "backWalk": {
+        const w = env(t, 6, len || 30, 8) * k;
+        if (w <= 0) break;
+        // plants the feet (a small dip), then backs up looking over the shoulder, arms a little out for balance
+        const dir = side === "l" ? 1 : -1;
+        o.head[0] += dir * 0.95 * w; body(0, -0.04 * w, 0, dir * 0.22 * w);
+        set("r", [0.2 + 0.05 * Math.sin(t * 0.3), 0, 0.3, -0.35], w * 0.8); set("l", mir([0.2 + 0.05 * Math.sin(t * 0.3 + 2), 0, 0.3, -0.35]), w * 0.8);
+        if (t >= -6 && t < 2) squat(0.3 * bump((t + 6) / 8), w * bump((t + 6) / 8));
+        break;
+      }
       default: break;
     }
   }
@@ -667,6 +1035,33 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
   const shoulderW = (side: "r" | "l") => new THREE.Vector3(side === "r" ? -5 / 16 : 5 / 16, 1.5 - armY / 16, 0).applyMatrix4(M);
   for (const a of sorted) {
     if (zombie) break;
+    // itw-03 R4: hands on the wall face (climb), round a post (scramble), on a coping edge (hang): aimed so the
+    // fingertips stop ON the face (never inside); a climbing hand holds still in the world while the body rises past it
+    if ((a.kind === "climb" || a.kind === "scramble" || a.kind === "hang") && a.target) {
+      const t = frame - a.f, L = a.len ?? (a.kind === "hang" ? 20 : 24);
+      const w = env(t, 4, L, a.kind === "hang" ? 4 : 6) * (a.amt ?? 1);
+      if (w <= 0) continue;
+      const fw = new THREE.Vector3(Math.sin(yawRad), 0, Math.cos(yawRad)), lf = new THREE.Vector3(Math.cos(yawRad), 0, -Math.sin(yawRad));
+      const T = new THREE.Vector3(...a.target);
+      for (const sd of ["r", "l"] as const) {
+        const sg = sd === "r" ? -1 : 1, sh = shoulderW(sd);
+        let P: THREE.Vector3;
+        if (a.kind === "hang") {
+          // fingers over the lip: on top of the edge, 0.06 past it, a re-grip shuffle now and then
+          P = T.clone().add(lf.clone().multiplyScalar(sg * 0.22 + 0.015 * Math.sin(t * 0.2 + (sg > 0 ? 1 : 0)))).add(fw.clone().multiplyScalar(0.06)); P.y += 0.02;
+        } else {
+          const sc = a.kind === "scramble", e = a.every ?? (sc ? 3 : 4), rate = a.height !== undefined ? a.height / Math.max(1, L) : 0.12;
+          const off = sd === "r" ? 0 : e, th = (((t - off) % (2 * e)) + 2 * e) % (2 * e), hold = 1.4 * e, top = 0.2 + rate * hold * 0.5;
+          let yRel = top - rate * th, out = 0;
+          if (th >= hold) { const u = (th - hold) / (2 * e - hold); yRel = top - rate * hold + rate * hold * sm(u); out = 0.12 * bump(u); }
+          P = at.clone().add(lf.clone().multiplyScalar(sg * (sc ? 0.16 : 0.36))); P.y = sh.y + yRel;
+          P.add(fw.clone().multiplyScalar(T.clone().sub(P).dot(fw) - 0.01 - out));
+        }
+        const aim = aimReach(M, sh, P);
+        set(sd, aim, w);
+      }
+      continue;
+    }
     if (a.kind === "drink") {
       // the bottle to the lips: the hand aimed at a point just in front of the mouth, the head tipping back to drink
       const L = a.len ?? 24, t = frame - a.f, w = env(t, 10, L, 10, 1.2) * (a.amt ?? 1);
@@ -729,6 +1124,40 @@ export const actOffsets = (acts: Act[] | undefined, frame: number, at: THREE.Vec
       const d = tgt.clone().sub(neck).applyMatrix4(new THREE.Matrix4().extractRotation(M).invert());
       o.look = { yaw: Math.atan2(d.x, d.z), pitch: -Math.atan2(d.y, Math.hypot(d.x, d.z)), w: Math.min(1, w) * 0.95 };
       o.head[1] += -0.12 * sk; body(0, -0.05 * sk, 0, 0, -0.03 * sk);
+      continue;
+    }
+    if (a.kind === "patChest" || a.kind === "lookHands" || a.kind === "palms") {
+      // mc-chickenfall: hands on torso-local points (x = its left, y up from the feet, z forward)
+      const t = frame - a.f, k = a.amt ?? 1, len = a.len ?? (a.kind === "lookHands" ? 30 : 20);
+      const w = env(t, a.ein ?? 6, len, a.eout ?? 8, a.kind === "palms" ? 1.4 : 0) * k;
+      if (w <= 0) continue;
+      const neck = new THREE.Vector3(0, 1.5, 0).applyMatrix4(M), inv = new THREE.Matrix4().extractRotation(M).invert();
+      const lookAtP = (p: THREE.Vector3, ww: number) => {
+        const d = p.clone().sub(neck).applyMatrix4(inv);
+        o.look = { yaw: Math.atan2(d.x, d.z), pitch: -Math.atan2(d.y, Math.hypot(d.x, d.z)), w: Math.min(1, ww) };
+      };
+      if (a.kind === "patChest") {
+        // pats on the chest (n, default 3, over len), the head down watching
+        const side = a.side ?? "r", sx = side === "r" ? -1 : 1, n = a.n ?? 3, P = len / n;
+        const tap = t > 0 && t < len ? Math.abs(Math.sin((Math.PI * t) / P)) : 1;
+        const p = new THREE.Vector3(sx * 0.06, 1.2 + 0.02 * tap, 0.16 + 0.09 * tap).applyMatrix4(M);
+        set(side, aimReach(M, shoulderW(side), p), w);
+        o.head[1] += 0.35 * w;
+      } else if (a.kind === "lookHands") {
+        // both hands up in front, turning a little; the eyes go from one to the other
+        const pr = new THREE.Vector3(-0.28, 1.32 + 0.03 * Math.sin(t * 0.2), 0.4).applyMatrix4(M);
+        const pl = new THREE.Vector3(0.28, 1.32 + 0.03 * Math.sin(t * 0.2 + 2), 0.4).applyMatrix4(M);
+        const ar = aimReach(M, shoulderW("r"), pr), al = aimReach(M, shoulderW("l"), pl);
+        set("r", [ar[0], ar[1] + 0.15 * Math.sin(t * 0.17), ar[2], ar[3]], w); set("l", [al[0], al[1] - 0.15 * Math.sin(t * 0.17 + 1), al[2], al[3]], w);
+        const P = 14, u = Math.max(0, t) % (2 * P), sw = sm((u - P * 0.85) / 3) * (1 - sm((u - 2 * P * 0.92) / 2));
+        lookAtP(pr.clone().lerp(pl, sw), w * 0.95);
+      } else {
+        // both empty palms up to the lens, forearms up, a small presenting shake
+        const s = 0.02 * Math.sin(t * 0.5);
+        const pr = new THREE.Vector3(-0.46 + s, 1.36, 0.34).applyMatrix4(M), pl = new THREE.Vector3(0.46 - s, 1.36, 0.34).applyMatrix4(M);
+        set("r", aimReach(M, shoulderW("r"), pr), w); set("l", aimReach(M, shoulderW("l"), pl), w);
+        o.head[1] += -0.05 * w; body(0, -0.03 * w);
+      }
       continue;
     }
     if (!["punch", "place", "knock", "press", "bell", "mine"].includes(a.kind) || !a.target) continue;

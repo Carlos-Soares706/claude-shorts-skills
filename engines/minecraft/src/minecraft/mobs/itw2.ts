@@ -104,13 +104,27 @@ const sneezeMotes = (A: Act[], frame: number, out: Puff[]) => {
   }
 };
 
+/** itw-04 sniff: three tiny cold-breath puffs out of the nose at the twitches (-9 / -6 / -3), mob-local */
+const sniffMotes = (A: Act[], frame: number, out: Puff[]) => {
+  for (const a of A) {
+    if (a.kind !== "sniff" || a.quick) continue;
+    for (let j = 0; j < 3; j++) {
+      const u = (frame - a.f + 9 - 3 * j) / 7;
+      if (u < 0 || u >= 1) continue;
+      const g = 0.92, e = 1 - Math.pow(1 - u, 2);
+      out.push({ p: [0.02 * Math.sin(j * 2.1), 1.46 + 0.05 * e, 0.33 + 0.16 * e], s: 0.05 * (1 - u) + 0.02, g, c: [g, g, g * 1.04] });
+    }
+  }
+};
+
 /** the itw-02 state for this frame (NONE when no act needs it) */
 export const itw2State = (acts: Act[] | undefined, frame: number, s: number): Itw2State => {
-  if (!acts?.some((a) => a.kind === "tumble" || a.kind === "sneeze" || a.kind === "peek")) return NONE;
+  if (!acts?.some((a) => a.kind === "tumble" || a.kind === "sneeze" || a.kind === "peek" || a.kind === "sniff")) return NONE;
   const st: Itw2State = { root: null, motes: [], swing: 0, peek: 0, peekColor: "#ffd35a" };
   const tr = tumbleRoot(acts, frame, s);
   if (tr) { st.root = tr.root; st.swing = tr.swing; }
   sneezeMotes(acts, frame, st.motes);
+  sniffMotes(acts, frame, st.motes);
   for (const a of acts) {
     if (a.kind !== "peek") continue;
     const t = frame - a.f, k = env(t, a.ein ?? 8, a.len ?? 1e9, a.eout ?? 10) * (a.amt ?? 1) * (0.86 + 0.14 * Math.sin(t * 0.3));

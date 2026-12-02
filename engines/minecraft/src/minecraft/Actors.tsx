@@ -10,10 +10,12 @@ import { makeMaterial, type LoadedWorld } from "./VoxelWorld";
 import { Mob, type Bend, type HeldGrip } from "./mobs/Mob";
 import type { Act } from "./mobs/acts";
 import { modelFor } from "./mobs/models";
+import { syncArmor, syncObjectGlint } from "./mobs/armor";
 import { itemMesh } from "./props/Item";
 import { handCube } from "./props/HandCube";
 import { CastCard, type CastDraw } from "./cast/CastCard";
 import { townsfolk } from "./cast/toon";
+import { buildBackHouse, growMax, syncBackHouse, type BackHouseCue } from "./BackHouse";
 
 /** the card's tint per sky preset: unlit ink cards take the scene's light colour */
 export const CAST_TINT: Record<CompiledWorld["sky"]["preset"], string> = {
@@ -76,13 +78,21 @@ export type MobCue = { at?: [number, number, number]; facing?: number; walk?: bo
   swell?: [number, number]; white?: number;
   /** sprinting (the path key's gait "run") */
   run?: boolean;
+  /** gaitSync: leg phase from the distance walked, and the ground speed (blocks / frame) */
+  stride?: number; speed?: number;
   /** the held prop id this frame (null = empty hand; undefined = the first prop with its heldBy), its pop-in scale,
    *  and a hanging item's tip in degrees */
   held?: string | null; heldPop?: number; tip?: number;
   /** mc-raid (mobs/raid.ts; acts do the same per frame): a name tag, the glowing outline 0..1, whole-body opacity */
   tag?: string; glowing?: number; opacity?: number;
   /** first person (dir.pov): the body is hidden, the camera is its eyes */
-  pov?: boolean };
+  pov?: boolean;
+  /** mc-joaquin R1: armor pieces this frame (mobs/armor.ts) */
+  armor?: import("./mobs/armor").ArmorCue;
+  /** mc-joaquin R1: the enchant glint on the held item this frame (k 0..1, stripe phase, colour) */
+  heldGlint?: { k: number; phase: number; color?: string };
+  /** itw-03 R1a: the house on this mob's back this frame (BackHouse.ts) */
+  backHouse?: BackHouseCue };
 /** per-frame direction for a resting prop: position, rotation (rad), hidden */
 export type PropCue = { at?: [number, number, number]; rot?: [number, number, number]; hidden?: boolean };
 
@@ -146,6 +156,20 @@ const carryLinks = (id: string, cue: MobCue | undefined, facing: number, frame: 
   }
   return out;
 };
+/** itw-04 R7 ride: a rider on a carrier's back this frame (the act is on the rider; `on` = the carrier id) */
+type RideLink = { rider: string; carrier: string; w: number };
+const rideLink = (id: string, cue: MobCue | undefined, frame: number): RideLink | null => {
+  for (const a of cue?.acts ?? []) {
+    if (a.kind !== "ride" || !a.on) continue;
+    const t = frame - a.f, len = a.len ?? 1e9, ein = a.ein ?? 6;
+    if (t < -ein || t > len + (a.eout ?? 0)) continue;
+    let w = Math.min(1, (t + ein) / Math.max(1, ein));
+    if (a.eout && t > len) w *= 1 - (t - len) / a.eout;
+    w = w * w * (3 - 2 * w);
+    if (w > 0) return { rider: id, carrier: a.on, w };
+  }
+  return null;
+};
 /** the carrier's hand point in the world, from its posed bones: "top" = the fist's end (a baby sitting on the palms
  *  overhead), "fist" = the fist's middle, "fore" = the mid forearm */
 const handPoint = (parts: Map<string, THREE.Group>, side: "r" | "l", where: "top" | "fist" | "fore"): THREE.Vector3 | null => {
@@ -156,16 +180,64 @@ const handPoint = (parts: Map<string, THREE.Group>, side: "r" | "l", where: "top
   return b.low.localToWorld(new THREE.Vector3(side === "r" ? -1 : 1, where === "top" ? 6 : where === "fist" ? 4.5 : 1, 0));
 };
 
+// ---------------------------------------------------------------- mc-chickenfall Wave A (mobs): the N8 strobe
+/** a point `d` blocks along a polyline (clamped to its ends), and the polyline's length */
+const along = (path: [number, number, number][], d: number): [number, number, number] => {
+  let left = Math.max(0, d);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    if (left <= L || i === path.length - 1) { const k = L > 0 ? Math.min(1, left / L) : 0; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; }
+    left -= L;
+  }
+  return path[0];
+};
+const polyLen = (path: [number, number, number][]) => path.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - path[i][0], b[1] - path[i][1], b[2] - path[i][2]), 0);
+type StrobeCopy = { key: string; cue: MobCue; age: number };
+/** a strobe act's copies this frame: copy i stands at i * gap along the path (feet points), appears at f + i * rate
+ *  (2 f pop-in) as a ghost frozen in its pose of that moment; after f2 all but `keep` fade (eout, default 12); after
+ *  len all fade; last "poof" = the last copy plays on and poofs (death roll + puff) as it lands */
+const strobeCopies = (id: string, cue: MobCue | undefined, gframe: number, cueAt: (id: string, frame: number) => MobCue | undefined): StrobeCopy[] => {
+  const out: StrobeCopy[] = [];
+  const lf = cue?.frame ?? 0;
+  for (const a of cue?.acts ?? []) {
+    if (a.kind !== "strobe" || !a.path || a.path.length < 2) continue;
+    const gap = a.gap ?? 3.92, rate = a.rate ?? 1.5, L = polyLen(a.path), n = a.n ?? Math.floor(L / gap + 1e-6) + 1;
+    const keep = a.keep ?? n - 1, eout = a.eout ?? 12, skip = new Set(a.skip ?? []);
+    const rest = (cue?.acts ?? []).filter((x) => x.kind !== "strobe" && x.kind !== "far" && x.kind !== "ghost");
+    for (let i = 0; i < n; i++) {
+      if (skip.has(i)) continue;
+      const fi = a.f + i * rate, t = lf - fi;
+      if (t < 0) continue;
+      let op = Math.min(1, (t + 1) / 2);
+      if (a.f2 !== undefined && i !== keep) op *= 1 - Math.max(0, Math.min(1, (lf - a.f2) / eout));
+      if (a.len !== undefined) op *= 1 - Math.max(0, Math.min(1, (lf - a.f - a.len) / eout));
+      if (op <= 0.005) continue;
+      const live = a.last === "poof" && i === n - 1;
+      const g0 = gframe - (lf - fi), at = along(a.path, i * gap);
+      const c0 = cueAt(id, Math.round(g0)) ?? cue ?? {};
+      const acts = [...rest, { kind: "ghost" as const, f: fi - 1e4, amt: (a.amt ?? 0.55) * op, ein: 0, eout: 0 }];
+      if (live) acts.push({ kind: "poof", f: fi, len: 3 } as Act);
+      out.push({ key: `${id}~strobe${i}`, age: ((live ? gframe : g0) / KEY_FPS) * 20,
+        cue: { ...c0, at, hidden: false, tag: undefined, pov: false, acts, frame: live ? lf : fi } });
+    }
+  }
+  return out;
+};
+
 const MobActor: React.FC<{ m: CompiledWorld["mobs"][number]; lw: LoadedWorld; age: number; held: Prop[]; cue?: MobCue;
   /** itw-02: hand the posed parts to Actors (a carrier) */
-  reg?: (id: string, parts: Map<string, THREE.Group>) => void }> = ({ m, lw, age, held, cue, reg }) => {
+  reg?: (id: string, parts: Map<string, THREE.Group>) => void; vanilla?: boolean }> = ({ m, lw, age, held, cue, reg, vanilla }) => {
   const model = modelFor(m.mob, m.textures[0]);
   const skin = useMemo(() => m.textures.map((t) => lw.textures[t]), [m, lw]);
   const slots = useMemo(() => m.slots.map((t) => lw.textures[t]), [m, lw]);
   const lookAt = cue && cue.look !== undefined ? cue.look : m.look;
   const look = useMemo(() => (lookAt ? new THREE.Vector3(...lookAt) : null), [lookAt?.[0], lookAt?.[1], lookAt?.[2]]); // eslint-disable-line react-hooks/exhaustive-deps
   const glow = useMemo(() => (cue?.glow !== undefined ? eyeGlow(cue.glowColor ?? "#8cff5a") : null), [cue?.glow !== undefined, cue?.glowColor]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onParts = useCallback((parts: Map<string, THREE.Group>) => { if (glow && model) parts.get(model.head)?.add(glow); reg?.(m.id, parts); }, [glow, model, reg, m.id]);
+  // mc-joaquin R1: the posed parts, for the armor boxes (synced after Mob's own layout effect: children run first)
+  const partsRef = useRef<Map<string, THREE.Group> | null>(null);
+  const onParts = useCallback((parts: Map<string, THREE.Group>) => { partsRef.current = parts; if (glow && model) parts.get(model.head)?.add(glow); reg?.(m.id, parts); }, [glow, model, reg, m.id]);
+  const armorOn = !!cue?.armor || !!cue?.backHouse || !!partsRef.current;
+  useLayoutEffect(() => { if (partsRef.current) syncArmor(partsRef.current, cue?.armor); });
   if (glow) {
     const k = Math.max(0, Math.min(1.15, cue?.glow ?? 0));
     for (const o of glow.children) { o.scale.set(1, o.name === "core" ? Math.max(0.001, k) : Math.max(0.001, k), 1); o.visible = k > 0.01; }
@@ -187,6 +259,17 @@ const MobActor: React.FC<{ m: CompiledWorld["mobs"][number]; lw: LoadedWorld; ag
   let cube: THREE.Object3D | undefined;
   if (pb) { cube = cubes.get(pb.block); if (!cube) { cube = handCube(pb.block, lw); cubes.set(pb.block, cube); } }
   const cur = cube ? { obj: cube, grip: "block" as HeldGrip } : cur0;
+  // mc-joaquin R1: enchant glint on the held item (after Mob placed it; a child effect runs before this one)
+  const glintObj = cur?.obj ?? null, hg = cue?.heldGlint;
+  useLayoutEffect(() => { if (hg || glintObj?.userData.glintSeen) { if (glintObj) { glintObj.userData.glintSeen = true; syncObjectGlint(glintObj, hg?.k ?? 0, hg?.phase ?? 0, hg?.color); } } });
+  // itw-03 R1a: the back-house, built once per kind / wood, posed on the body after Mob posed it
+  const bh = cue?.backHouse, bhKind = bh?.spec.kind, bhWood = bh?.spec.wood;
+  const bhGrow = bh ? growMax(bh.spec) : 0;
+  const house = useMemo(() => (bh ? buildBackHouse(bh.spec, lw, skin[0]) : null), [bhKind, bhWood, bhGrow, lw, skin]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bhAction = cue?.walk === undefined ? m.action : cue.walk ? (cue.run ? "run" : "walk") : "idle";
+  // itw-03 R1b: a world-frame holder beside the Mob for a house that leaves the back (hide, unstrap)
+  const bhHolder = useMemo(() => new THREE.Group(), []);
+  useLayoutEffect(() => { if (partsRef.current && (house || partsRef.current.get("body")?.children.some((c) => c.name === "backHouse") || bhHolder.children.length)) syncBackHouse(partsRef.current, house, bh, age + hashId(m.id) * 7, hashId(m.id), bhAction, bhHolder); });
   if (!model) {
     const h = lw.world.heights[m.mob] ?? lw.world.heights.default ?? 1.8;
     return (
@@ -199,10 +282,11 @@ const MobActor: React.FC<{ m: CompiledWorld["mobs"][number]; lw: LoadedWorld; ag
   if (cue?.hidden) return null;
   const at = cue?.at ?? m.at, sc = cue?.scale ?? 1;
   const action = cue?.walk === undefined ? m.action : cue.walk ? (cue.run ? "run" : "walk") : "idle";
-  const body = <Mob model={model} skin={skin} slots={slots} at={at} facing={cue?.facing ?? m.facing} baby={m.baby} held={cur?.obj ?? null} grip={cur?.grip} heldPop={pb ? pb.pop : cue?.heldPop} tip={cue?.tip} onParts={glow || reg ? onParts : undefined} tilt={cue?.tilt} swell={cue?.swell} white={cue?.white} raid={raid}
-    pose={{ age: age + seed * 7, action, seed, look, aim: cue?.aim, acts: cue?.acts, frame: cue?.frame }} />;
+  const body = <Mob model={model} skin={skin} slots={slots} at={at} facing={cue?.facing ?? m.facing} baby={m.baby} held={cur?.obj ?? null} grip={cur?.grip} heldPop={pb ? pb.pop : cue?.heldPop} tip={cue?.tip} onParts={glow || reg || armorOn ? onParts : undefined} tilt={cue?.tilt} swell={cue?.swell} white={cue?.white} raid={raid}
+    pose={{ age: age + seed * 7, action, seed, look, vanilla, aim: cue?.aim, acts: cue?.acts, frame: cue?.frame, ...(cue?.stride !== undefined ? { stride: cue.stride + seed * 3, speed: cue.speed } : {}) }} />;
   // spawn pop: scale about the feet
-  return sc === 1 ? body : <group position={at} scale={Math.max(0.001, sc)}><group position={[-at[0], -at[1], -at[2]]}>{body}</group></group>;
+  const shown = sc === 1 ? body : <group position={at} scale={Math.max(0.001, sc)}><group position={[-at[0], -at[1], -at[2]]}>{body}</group></group>;
+  return house ? <>{shown}<primitive object={bhHolder} /></> : shown;
 };
 
 const RestingProp: React.FC<{ p: Prop; lw: LoadedWorld; age: number; cue?: PropCue }> = ({ p, lw, age, cue }) => {
@@ -252,7 +336,7 @@ const CastActor: React.FC<{ c: CompiledWorld["characters"][number]; lw: LoadedWo
   );
 };
 
-export const Actors: React.FC<{ lw: LoadedWorld; cues?: CastCues; mobCues?: (id: string, frame: number) => MobCue | undefined; propCues?: (id: string, frame: number) => PropCue | undefined }> = ({ lw, cues, mobCues, propCues }) => {
+export const Actors: React.FC<{ lw: LoadedWorld; cues?: CastCues; mobCues?: (id: string, frame: number) => MobCue | undefined; propCues?: (id: string, frame: number) => PropCue | undefined; /** dir.motion "vanilla" */ vanilla?: boolean }> = ({ lw, cues, mobCues, propCues, vanilla }) => {
   const frame = useMcFrame();
 
   const t = frame / KEY_FPS, age = t * 20;
@@ -262,10 +346,15 @@ export const Actors: React.FC<{ lw: LoadedWorld; cues?: CastCues; mobCues?: (id:
   // itw-02 carry: carriers hand over their posed parts; after every mob is posed (a parent's layout effect runs after
   // its children's) each carried baby's wrapper group moves it onto the carrier's hands and turns it to its facing
   const cuesNow = world.mobs.map((m) => mobCues?.(m.id, frame));
+  // mc-chickenfall N8: strobe copies of an actor along a path (ghosts, frozen in the pose of their moment)
+  const strobes = mobCues ? world.mobs.map((m, i) => (cuesNow[i]?.acts?.some((a) => a.kind === "strobe") ? strobeCopies(m.id, cuesNow[i], frame, mobCues) : [])) : [];
   const links = world.mobs.flatMap((m, i) => carryLinks(m.id, cuesNow[i], cuesNow[i]?.facing ?? m.facing, frame));
   const partsReg = useRef(new Map<string, Map<string, THREE.Group>>());
   const wraps = useRef(new Map<string, THREE.Group>());
-  const carriers = new Set(links.map((l) => l.carrier)), carried = new Set(links.map((l) => l.baby));
+  const rides = world.mobs.map((m, i) => rideLink(m.id, cuesNow[i], frame)).filter((r): r is RideLink => !!r);
+  const carriers = new Set([...links.map((l) => l.carrier), ...rides.map((r) => r.carrier)]), carried = new Set([...links.map((l) => l.baby), ...rides.map((r) => r.rider)]);
+  // riders keep their wrapper group for the whole shot (so it never remounts when the ride starts)
+  const riders = useMemo(() => new Set(world.mobs.filter((m) => mobCues?.(m.id, 0)?.acts?.some((a) => a.kind === "ride")).map((m) => m.id)), [world, mobCues]);
   const reg = useCallback((id: string, parts: Map<string, THREE.Group>) => { partsReg.current.set(id, parts); }, []);
   useLayoutEffect(() => {
     for (const [id, g] of wraps.current) if (!carried.has(id)) { g.position.set(0, 0, 0); g.quaternion.identity(); }
@@ -290,13 +379,31 @@ export const Actors: React.FC<{ lw: LoadedWorld; cues?: CastCues; mobCues?: (id:
       g.quaternion.copy(q);
       g.position.copy(A.clone().add(T.sub(A).multiplyScalar(l.w))).sub(A.clone().applyQuaternion(q));
     }
+    // itw-04 ride: the rider's hips on the carrier's upper back (carrier body space, px, y down, +z = back), behind and
+    // above the carrier's head so the two never meet; the carrier's gait bob and lean carry the rider along
+    for (const r of rides) {
+      const g = wraps.current.get(r.rider), parts = partsReg.current.get(r.carrier), body = parts?.get("body");
+      const ri = world.mobs.findIndex((x) => x.id === r.rider), ci = world.mobs.findIndex((x) => x.id === r.carrier);
+      if (!g || !body || ri < 0 || ci < 0) continue;
+      const rc = cuesNow[ri], rm = world.mobs[ri], cc = cuesNow[ci], cm = world.mobs[ci];
+      const sR = (rm.baby ? 0.5 : 1) * (rc?.scale ?? 1);
+      body.updateWorldMatrix(true, false);
+      const sC = body.getWorldScale(new THREE.Vector3()).y * 16 || 1, k = sR / sC;
+      const hip = body.localToWorld(new THREE.Vector3(0, 1.5, 2 + 2 * k + 0.4));
+      const T = hip.sub(new THREE.Vector3(0, 0.75 * sR, 0));
+      const rAt = rc?.at ?? rm.at, A = new THREE.Vector3(rAt[0], rAt[1], rAt[2]);
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ((-((cc?.facing ?? cm.facing) - (rc?.facing ?? rm.facing)) * Math.PI) / 180) * r.w);
+      g.quaternion.copy(q);
+      g.position.copy(A.clone().add(T.sub(A).multiplyScalar(r.w))).sub(A.clone().applyQuaternion(q));
+    }
   });
   return (
     <>
       {world.mobs.map((m, i) => {
-        const a = <MobActor key={m.id} m={m} lw={lw} age={age} held={heldAll.get(m.id) ?? NONE} cue={cuesNow[i]} reg={carriers.has(m.id) ? reg : undefined} />;
-        return m.baby ? <group key={m.id} ref={(g) => { if (g) wraps.current.set(m.id, g); else wraps.current.delete(m.id); }}>{a}</group> : a;
+        const a = <MobActor key={m.id} m={m} lw={lw} age={age} held={heldAll.get(m.id) ?? NONE} cue={cuesNow[i]} reg={carriers.has(m.id) ? reg : undefined} vanilla={vanilla} />;
+        return m.baby || riders.has(m.id) ? <group key={m.id} ref={(g) => { if (g) wraps.current.set(m.id, g); else wraps.current.delete(m.id); }}>{a}</group> : a;
       })}
+      {world.mobs.flatMap((m, i) => (strobes[i] ?? []).map((c) => <MobActor key={c.key} m={m} lw={lw} age={c.age} held={NONE} cue={c.cue} vanilla={vanilla} />))}
       {world.props.filter((p) => p.at).map((p) => <RestingProp key={p.id} p={p} lw={lw} age={age} cue={propCues?.(p.id, frame)} />)}
       {world.characters.map((c) => <CastActor key={c.id} c={c} lw={lw} t={t} held={heldBy(c.id)} cue={cues?.(c.id, t)} />)}
     </>

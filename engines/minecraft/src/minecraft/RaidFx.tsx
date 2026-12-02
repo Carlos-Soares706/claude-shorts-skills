@@ -73,12 +73,12 @@ export const usesRaidFx = (shots: Record<string, RaidFxDir> | undefined) =>
   Object.values(shots ?? {}).some((d) => d.bells?.length || d.arrows?.length || d.banners?.length);
 
 // ------------------------------------------------------------------ camera pose -> picture (for the DOM HUD)
-export type Pose = { pos: V3; look: V3; fov: number };
+export type Pose = { pos: V3; look: V3; fov: number; /** mc-villager R13 screen-up (default +y) */ up?: V3 };
 const projCam = new THREE.PerspectiveCamera(50, W / H, 0.05, 400);
 const pv = new THREE.Vector3(), fwdV = new THREE.Vector3();
 /** a world point in picture pixels (1080x1920) and its depth in front of the lens (<= 0: behind) */
 export const project = (pose: Pose, p: V3) => {
-  projCam.position.set(...pose.pos); projCam.fov = pose.fov; projCam.up.set(0, 1, 0);
+  projCam.position.set(...pose.pos); projCam.fov = pose.fov; projCam.up.set(...(pose.up ?? ([0, 1, 0] as V3)));
   projCam.lookAt(new THREE.Vector3(...pose.look)); projCam.updateMatrixWorld(); projCam.updateProjectionMatrix();
   projCam.getWorldDirection(fwdV);
   pv.set(...p);

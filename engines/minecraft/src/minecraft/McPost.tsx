@@ -247,7 +247,12 @@ export const McPost: React.FC<{ focus: () => THREE.Vector3 | null; cInf?: number
   /** itw-02 heat shimmer boxes this frame (MountainFx shimmerAt); given only on shots with `shimmers` */
   shimmer?: { min: [number, number, number]; max: [number, number, number]; k: number }[];
   /** itw-02 per-shot fog (types.ts AtmoSpec); false = no atmosphere pass */
-  atmo?: AtmoSpec | false }> = ({ focus, cInf = 9, moon, storm = 0, imagine, bare = false, fp, shimmer, atmo }) => {
+  atmo?: AtmoSpec | false;
+  /** mc-thunder F1 far-view clearing this frame 0..1 (Weather.tsx stormFarK): the storm part of the haze thins */
+  stormFar?: number;
+  /** mc-thunder F2 0..1: the haze colour goes neutral storm grey sooner (at storm 0.6 it is still the navy night fog,
+   *  which turns copper purple-maroon); the grade is untouched */
+  stormHue?: number }> = ({ focus, cInf = 9, moon, storm = 0, imagine, bare = false, fp, shimmer, atmo, stormFar = 0, stormHue = 0 }) => {
   const frame = useCurrentFrame();
   const kf = useMcFrame();
   const { camera, scene } = useThree();
@@ -272,17 +277,20 @@ export const McPost: React.FC<{ focus: () => THREE.Vector3 | null; cInf?: number
     if (moon) fx.atmo.moon = moon;
     // the storm: blend the grade (only touched when it changes) and thicken the haze to a rain grey
     if (fx.stormK !== storm) { fx.grade.set(GRADE_MC_NIGHT, GRADE_MC_STORM, storm); fx.stormK = storm; }
-    (fx.atmo.uniforms.get("fogCol")!.value as THREE.Color).copy(ATMO_FOG).lerp(ATMO_STORM, storm);
-    fx.atmo.uniforms.get("density")!.value = 0.035 + 0.03 * storm;
+    const fogK = stormHue > 0 ? Math.min(1, storm * (1 + 0.7 * Math.min(1, stormHue))) : storm;
+    (fx.atmo.uniforms.get("fogCol")!.value as THREE.Color).copy(ATMO_FOG).lerp(ATMO_STORM, fogK);
+    // F1: a far camera keeps the storm grade, but the storm's extra haze thins (stormFar 0 = the old line exactly)
+    const stormHaze = 0.03 * storm * (1 - 0.85 * stormFar) * (1 - 0.5 * Math.min(1, stormHue));
+    fx.atmo.uniforms.get("density")!.value = 0.035 + stormHaze;
     // itw-02 underground / per-shot fog. With no `atmo` and a camera above y -2 every uniform keeps the old value
     const A = atmo || undefined, U = fx.atmo.uniforms, gy = A?.groundY ?? 0;
     U.get("groundY")!.value = gy;
     U.get("floorOn")!.value = A ? 1 : 0;
-    if (A?.density !== undefined) U.get("density")!.value = A.density + 0.03 * storm;
+    if (A?.density !== undefined) U.get("density")!.value = A.density + stormHaze;
     U.get("falloff")!.value = A?.falloff ?? 0.32;
     U.get("under")!.value = A?.under ?? 0.35;
     U.get("glow")!.value = A?.glow ?? 1;
-    if (A?.color) (U.get("fogCol")!.value as THREE.Color).set(A.color).lerp(ATMO_STORM, storm);
+    if (A?.color) (U.get("fogCol")!.value as THREE.Color).set(A.color).lerp(ATMO_STORM, fogK);
     const depth = gy - camera.position.y;
     U.get("caveK")!.value = A?.cave === true ? 1 : A?.cave === false ? 0 : THREE.MathUtils.smoothstep(depth, 2, 4);
     U.get("caveD")!.value = A?.caveDensity ?? 0.018;
