@@ -136,6 +136,27 @@ def copy_texture(src: Source, name: str, dest: Path) -> dict:
     return info
 
 
+def font_glyphs(png: bytes) -> list[str]:
+    """textures/font/ascii.png (16 x 16 cells of 8 x 8 px) -> ascii 32..126 as "width:rows": width = last lit column + 1
+    (a space is 3, so it advances 4 like the game), rows = 8 hex bytes top to bottom, bit x = column x"""
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    cell = im.width // 16
+    out = []
+    for c in range(32, 127):
+        cx, cy = (c % 16) * cell, (c // 16) * cell
+        rows, w = [], 0
+        for y in range(8):
+            b = 0
+            for x in range(8):
+                px = im.getpixel((cx + x * cell // 8, cy + y * cell // 8))
+                if px[3] > 0:
+                    b |= 1 << x
+                    w = max(w, x + 1)
+            rows.append(b)
+        out.append(f"{3 if c == 32 else w}:" + "".join(f"{r:02x}" for r in rows))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--jar", required=True, type=Path)
@@ -170,6 +191,15 @@ def main() -> int:
         dest = vroot / TEX_DIRS[top] / sub.split("/", 1)[1]
         info = copy_texture(jar, n, dest)
         textures[sub[:-4]] = {"file": rel_out(dest), "src": "vanilla", **info}
+
+    # ---------- the game font (name tags, HUD text): glyph table only, read by src/minecraft/mcFont.ts ----------
+    font = None
+    if NS + "textures/font/ascii.png" in names:
+        fdest = args.out / "font" / "ascii.json"
+        fdest.parent.mkdir(parents=True, exist_ok=True)
+        fdest.write_text(json.dumps({"source": f"{ver}: textures/font/ascii.png", "glyphs": font_glyphs(jar.read(NS + "textures/font/ascii.png"))}),
+                         encoding="utf-8")
+        font = rel_out(fdest)
 
     # ---------- resource packs override textures (later pack wins) ----------
     packs = []
@@ -466,7 +496,7 @@ def main() -> int:
         "packs": packs, "generatedAt": datetime.datetime.now().isoformat(timespec="seconds"),
         "tints": TINT, "counts": counts,
         "blocks": blocks, "models": models, "items": items, "mobs": mobs,
-        "particles": particles, "sky": sky, "sounds": sounds, "textures": textures,
+        "particles": particles, "sky": sky, "sounds": sounds, "textures": textures, "font": font,
     }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")

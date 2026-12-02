@@ -124,9 +124,9 @@ demo/                     build_demo.py + a small sky island set (cg-a-i0) the g
 
 All code here is MIT (see the repo `LICENSE`). Mob shapes and acting are written in code: box sizes and joints, no image
 data. `src/minecraft/redstoneModels.ts` inlines the box coordinates of three vanilla block models (piston, piston head,
-repeater) as numbers. `src/minecraft/NameTag.tsx` and `src/minecraft/chickHud/glyphs.ts` hold the pixel shapes of the
-game font's ASCII characters (5x7-style bitmaps, as hex numbers) so name tags and HUD text match the game. No PNG, sound
-or other game file is included. Minecraft is a trademark of Mojang Synergies AB, and
+repeater) as numbers. The game font (name tags, HUD text) is not included either: `tools/mc_extract.py` reads
+`textures/font/ascii.png` from your jar into `mc-assets/font/ascii.json`, and `scripts/mc_fx_textures.py` stages it for
+the renderer (`src/minecraft/mcFont.ts`). No PNG, sound, font or other game file is included. Minecraft is a trademark of Mojang Synergies AB, and
 this project is not affiliated with Mojang or Microsoft.
 
 ## Bahasa Indonesia (ringkas)

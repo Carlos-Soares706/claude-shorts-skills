@@ -1,11 +1,11 @@
 // mc-chickenfall HUD (fx-hud): shared bits. The picture is 1080x1920 (the 2K render scales it by 4/3, so the default
 // sizes below are chosen to land on whole screen pixels there: 4.5 -> 6, 3 -> 4, 6 -> 8). Sprites are the vanilla GUI
 // PNGs staged flat in public/mc-preview/mc-chickenfall/hud/ by anim/build_hudtest.py, drawn with <Img> (Remotion waits
-// for them) and pixelated scaling; text is the vanilla font (glyphs.ts, from textures/font/ascii.png) as crisp SVG.
+// for them) and pixelated scaling; text is the vanilla font (mcFont.ts, from your own game's textures/font/ascii.png) as crisp SVG.
 import React from "react";
 import { Img, staticFile } from "remotion";
 import { project, type Pose } from "../RaidFx";
-import { GLYPHS } from "./glyphs";
+import { mcFontLoaded, mcGlyph as glyph } from "../mcFont";
 
 export type V3 = [number, number, number];
 export type Keys = [number, number][];
@@ -72,12 +72,6 @@ export const MC_COLORS: Record<string, [string, string]> = {
 };
 export type McColor = keyof typeof MC_COLORS;
 
-const glyph = (ch: string) => {
-  const c = ch.charCodeAt(0);
-  const g = c >= 32 && c <= 126 ? GLYPHS[c - 32] : GLYPHS["?".charCodeAt(0) - 32];
-  const [w, hex] = g.split(":");
-  return { w: Number(w), rows: Array.from({ length: 8 }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16)) };
-};
 /** the advance of a string in font pixels (each glyph: width + 1) */
 export const textWidth = (text: string) => [...text].reduce((s, ch) => s + glyph(ch).w + 1, 0);
 const pathCache = new Map<string, string>();
@@ -90,7 +84,7 @@ const textPath = (text: string) => {
     g.rows.forEach((row, y) => { for (let b = 0; b < 8; b++) if (row & (1 << b)) d += `M${x + b} ${y}h1v1h-1z`; });
     x += g.w + 1;
   }
-  pathCache.set(text, d);
+  if (mcFontLoaded()) pathCache.set(text, d);
   return d;
 };
 /** text in the vanilla font with the game's 1 px drop shadow; box = advance x 9 font px (8 rows + the shadow) */

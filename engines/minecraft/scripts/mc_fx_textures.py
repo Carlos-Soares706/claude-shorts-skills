@@ -1,5 +1,5 @@
 """Stage the shared Minecraft fx textures (crack stages, water, smoke, splash, generic particles, raid props) into
-public/mc-preview/_fx/ with an index.json. McShort loads them once for every shot (doors, pours, waves); RaidFx
+public/mc-preview/_fx/ with an index.json, plus the game font's glyph table (font_ascii.json). McShort loads them once for every shot (doors, pours, waves); RaidFx
 loads public/mc-preview/_fx/raid/.
 
 The PNGs come from YOUR OWN extracted library (tools/mc_extract.py): the manifest named in
@@ -110,6 +110,12 @@ def main():
         shutil.copyfile(lib / t["file"], RAID / rel)
         raid[k] = {"file": rel}
     (RAID / "index.json").write_text(json.dumps({"textures": raid}, indent=1), encoding="utf-8")
+
+    # the game font's glyph table (src/minecraft/mcFont.ts); manifests from before 2026-12-02 have none: re-extract
+    if m.get("font") and (lib / m["font"]).exists():
+        shutil.copyfile(lib / m["font"], OUT / "font_ascii.json")
+    else:
+        missing.append("font (re-run tools/mc_extract.py; text draws blank without it)")
 
     print("staged", len(index["textures"]), "fx +", len(raid), "raid textures ->", OUT.relative_to(ROOT).as_posix())
     if missing:

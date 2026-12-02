@@ -5,6 +5,7 @@ import { AbsoluteFill } from "remotion";
 import { ThreeCanvas } from "@remotion/three";
 import { CameraRig, VoxelWorld, useMcWorld } from "./VoxelWorld";
 import { Actors } from "./Actors";
+import { useMcFont } from "./mcFont";
 
 export type McPreviewProps = { dir: string; camera: string; markers: boolean };
 export const McPreviewDefaults: McPreviewProps = { dir: "mc-preview/village-yard", camera: "wide", markers: true };
@@ -13,10 +14,11 @@ export const McPreviewDefaults: McPreviewProps = { dir: "mc-preview/village-yard
 // already up does not draw again when async state arrives inside it (that gave black stills)
 export const McPreview: React.FC<McPreviewProps> = ({ dir, camera, markers }) => {
   const lw = useMcWorld(dir);
+  const font = useMcFont();
   const shot = lw ? (lw.world.cameras.find((c) => c.id === camera) ?? lw.world.cameras[0]) : null;
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      {lw && shot && (
+      {lw && shot && font && (
         <ThreeCanvas width={1080} height={1920} flat shadows="soft" gl={{ antialias: true, stencil: false }} camera={{ fov: shot.fov, near: 0.05, far: 400, position: shot.position }}>
           <CameraRig shot={shot} />
           <VoxelWorld lw={lw} actors={markers ? <Actors lw={lw} /> : null} />

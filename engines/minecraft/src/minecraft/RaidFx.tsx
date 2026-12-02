@@ -20,6 +20,8 @@ import type { Act } from "./mobs/acts";
 import { softDot } from "./fxCommon";
 import { BANNER_TEX, ominousFlagTexture, selfLit } from "./ominousBanner";
 import type { ArrowSpec, BannerSpec, BellSpec, BoundsSpec, FaceRingSpec, FlowKey, OmenSpec, RaidFxDir, RaidLinkSpec, ShockSpec } from "./types";
+import { mcGlyph } from "./mcFont";
+
 
 const c01 = (v: number) => Math.max(0, Math.min(1, v));
 const sm = (v: number) => { const k = c01(v); return k * k * (3 - 2 * k); };
@@ -164,23 +166,14 @@ const BAR_LEFT = BAR_CX - (BW * S) / 2;
 /** the bar's rows (top to bottom): progress (red_progress) and background (red_background), our redraw */
 const PROG = ["#ff7a7a", "#f03434", "#e21f1f", "#c81616", "#8c0b0b"];
 const BACK = ["#7a2020", "#511010", "#470d0d", "#3e0b0b", "#280606"];
-/** the game font's glyphs for the bar title (5x7, lower case sits on the baseline) */
-const GL: Record<string, string[]> = {
-  R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"], V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
-  a: ["00000", "00000", "01110", "00001", "01111", "10001", "01111"], i: ["1", "0", "1", "1", "1", "1", "1"],
-  d: ["00001", "00001", "01101", "10011", "10001", "10001", "01111"], c: ["00000", "00000", "01110", "10001", "10000", "10001", "01110"],
-  t: ["010", "010", "111", "010", "010", "010", "001"], o: ["00000", "00000", "01110", "10001", "10001", "10001", "01110"],
-  r: ["00000", "00000", "10110", "11001", "10000", "10000", "10000"], y: ["00000", "00000", "10001", "10001", "01111", "00001", "11110"],
-  e: ["00000", "00000", "01110", "10001", "11111", "10000", "01110"], "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
-  " ": ["000", "000", "000", "000", "000", "000", "000"],
-};
+/** the bar title in the game font (mcFont.ts) */
 const labelPixels = (text: string) => {
   const px: [number, number][] = [];
   let x = 0;
   for (const ch of text) {
-    const g = GL[ch] ?? GL[" "];
-    g.forEach((row, y) => [...row].forEach((b, gx) => { if (b === "1") px.push([x + gx, y]); }));
-    x += g[0].length + 1;
+    const g = mcGlyph(ch);
+    g.rows.forEach((row, y) => { for (let b = 0; b < 8; b++) if (row & (1 << b)) px.push([x + b, y]); });
+    x += g.w + 1;
   }
   return { px, w: Math.max(0, x - 1) };
 };

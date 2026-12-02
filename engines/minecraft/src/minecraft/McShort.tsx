@@ -15,6 +15,7 @@ import { Shatter, shatterCells } from "./Shatter";
 import { Pour, Waves, sourceSets, waveKeys, type WorldMap } from "./Build";
 import { Buttons, Doors, buttonKeys, doorKeys } from "./Doors";
 import { NO_FX, useFxTextures, type FxTex } from "./fxTextures";
+import { useMcFont } from "./mcFont";
 import { Hud, SpeedLines } from "./Overlays";
 import { ChickHud, type ChickHudSpec } from "./ChickHud";
 import { Fires, LavaFx, fireKeys } from "./Fire";
@@ -583,7 +584,8 @@ export const McShort: React.FC<McShortProps> = ({ base, plan, tail, direction })
   const fx = useFxTextures();
   const rt = useRaidTextures(usesRaidFx(direction?.shots));
   const ct = useChickTextures(usesChickFx(direction), direction?.chickTex);
-  if (!plan) return <AbsoluteFill style={{ background: "#000" }} />;
+  const font = useMcFont();                                        // the game font, from your own jar (mcFont.ts)
+  if (!plan || !font) return <AbsoluteFill style={{ background: "#000" }} />;
   // the shots' sets, plus the sets a direction borrows blocks from (wave sources, an old door)
   const borrowed = plan.shots.flatMap((s) => { const d = direction?.shots[s.shotId]; return d ? sourceSets(...(d.waves ?? []).flatMap((w) => [w.from, w.to]), ...(d.doors ?? []).map((x) => x.set), ...(d.buttons ?? []).map((x) => x.set), ...(d.booms ?? []).map((x) => x.src)) : []; });
   const sets = [...new Set([...plan.shots.map((s) => s.environmentId), ...borrowed])];
