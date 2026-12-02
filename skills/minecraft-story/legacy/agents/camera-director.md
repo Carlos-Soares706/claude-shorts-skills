@@ -61,7 +61,7 @@ Dua tokoh berdampingan butuh lebar ≥ 2 blok, jadi H ≥ 3.6.
 - **Subject** (`base.subject`) di area aman Shorts di t 0, 0.5, dan 1: x 4–84 %, y 8–75 %. Kanan 16 % dan bawah 25 % tertutup UI.
 - `must_see` masuk frame minimal di salah satu dari t 0 / 0.5 / 1.
 - **Posisi kamera di dalam bbox set** dan di udara. Baca zona di SPEC.md atau SET LIST; jangan taruh kamera di dalam tembok, pohon, atau tanah. Jarak ≥ 0.3 blok dari permukaan.
-- **Eye level** (kamera setinggi mata, y +1.6) kecuali cerita butuh lain (subjek tinggi, top-down, establishing).
+- **Kamera bebas (freecam)**: tinggi/sudut/top-down dipilih per beat supaya kalimatnya paling kena; tidak ada default eye level (user 2026-12-01).
 - Aturan 180°: dalam satu scene kamera tetap di satu sisi garis aksi.
 - Gerak cepat tapi halus. Tiap gerak punya alasan cerita (RULES §I); kalau tidak ada, pakai `static`.
 

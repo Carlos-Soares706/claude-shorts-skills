@@ -55,14 +55,14 @@ Tes Node (`tests/run_tests.mjs`) tidak menjalankan Minecraft. App di `scarpet/` 
 - `spawn(type, pos, '{Tags:["mcs_actor"],PersistenceRequired:1b}')`.
 Kalau salah satu ditolak versi Carpet-mu, error-nya muncul di log server dan `shot.mjs` menandai take sebagai `ERR`.
 
-**Hasil uji di game 2026-11-24** (Carpet 1.20-1.4.112, server uji lokal, lewat RCON, 14/14 lolos):
+**Hasil uji di game 2026-11-24** (Carpet 1.20-1.4.112, server `<mc-server>`, lewat RCON, 14/14 lolos):
 - `crowd.wander` 12 villager tersebar (jarak min 2.3, radius 3.2–7.9), tag `mcs_actor` + `PersistenceRequired`; `clear()` menghapus semua.
 - `crowd.march` 6 mob bergerak ke +x (4.4 blok / 2 s), yaw −90 (menghadap arah jalan).
 - `wall.ring_now` r10 h4 lip1 → 294 blok, lingkaran tanpa celah; `ring` berikutnya kembali ke 8 blok/tick.
 - `env.torches` grid 2×2 = 4 obor; `env.ignite` 10/10 api.
 - `actor.follow` aktor NoAI bergerak +x, yaw −90; nama salah → `actor not found`.
 - `tick freeze on` / `tick freeze off` berfungsi; `tick unfreeze` DITOLAK server → isi `.rcon.json`.
-- **Difficulty peaceful**: mob hostile (pillager, zombie, dll.) langsung hilang setelah `spawn` — `march` tetap mengembalikan 6 tapi tidak ada yang hidup. Cerita dengan mob hostile butuh `difficulty easy` (atau lebih). → server uji diubah ke **easy** 2026-11-24 (`doMobSpawning false`, jadi tidak ada spawn liar); pillager march 6/6 hidup.
+- **Difficulty peaceful**: mob hostile (pillager, zombie, dll.) langsung hilang setelah `spawn` — `march` tetap mengembalikan 6 tapi tidak ada yang hidup. Cerita dengan mob hostile butuh `difficulty easy` (atau lebih). → `<mc-server>` diubah ke **easy** 2026-11-24 (`doMobSpawning false`, jadi tidak ada spawn liar); pillager march 6/6 hidup.
 - Belum diuji: `env.water`, `env.drain`, gerak kaki aktor NoAI di render (lihat Catatan).
 
 ## Catatan

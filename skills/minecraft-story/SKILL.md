@@ -1,294 +1,221 @@
 ---
 name: minecraft-story
-description: Bikin video storytelling Minecraft format "In this world / In this town" (fiktif, wajib 2:15) dari analisa script referensi → script VO → skin karakter → lalu salah satu dari dua jalur render. Jalur R (DEFAULT) = render penuh di Remotion + three.js tanpa membuka game (VO lock → SHOTLIST satu dunia → Wave A build → Wave B keying per section → draft + review → suara → final 2K 60 fps). Jalur P1 = take di game (LAYOUT + lapisan → compile → Scarpet + BBS + ReplayMod). Pakai saat user minta video cerita Minecraft "in this world/town".
+description: Bikin video cerita Minecraft format "In this world / In this town" (fiktif, vertikal) yang dirender penuh di Remotion + three.js tanpa membuka game. Satu sutradara (sesi utama) memimpin - script dari user dikunci apa adanya (atau ditulis sekali dari ide) → cast + VO terkunci → shotlist → dunia W0 → STORYBOARD bergambar (gate) → keying per section paralel + rencana suara → draft (gate) → final 2K 60 fps + stems + captions + paket publish. Durasi = durasi VO. Pakai saat user minta video cerita Minecraft "in this world/town".
 ---
 
-# Minecraft Story — "In This World / In This Town"
+# Minecraft Story — satu sutradara, storyboard dulu
 
-Kamu adalah ORCHESTRATOR.
-- **Step 1–4 berurutan** dan sama untuk semua jalur.
-- Setelah GATE 4 pilih jalur render (ditanya di Step 0):
-  - **Jalur R — Remotion (DEFAULT)**: gambar dirender penuh oleh renderer Minecraft milik repo (three.js + Remotion, composition `McShort`). Tidak perlu game, server, atau mod. Lanjut ke bagian **"Jalur R"** di akhir file ini; Step 5–9 di bawah TIDAK dipakai.
-  - **Jalur P1 — take di game**: Step 5–9 di bawah (LAYOUT + lapisan + compile, Scarpet + BBS + ReplayMod).
-- Setiap GATE = berhenti, tunjukkan hasil, tunggu user bilang "lanjut" atau memberi revisi.
+Kamu **SUTRADARA**. Semua keputusan kreatif milikmu: shotlist, storyboard, kamera, transisi, arah suara. Subagent
+hanya mengeksekusi. Hanya ada dua gate: **STORYBOARD** dan **DRAFT**. Di luar itu berhenti hanya untuk hal yang
+memakai uang (kredit ElevenLabs, layanan berbayar) atau kalau engine tidak ada (R0).
 
-Baca `RULES.md` sebelum mulai. Jalur P1: baca `PIPELINE.md` sebelum Step 5 dan `TOOLS.md` sebelum Step 8.
+Baca dulu: `RULES.md` (HARD LIMITS + format script). Sebelum S3 dan S5: `CINEMATOGRAPHY.md`. Fitur engine:
+`ENGINE_API.md`. `gold/LESSONS.md` + `gold/ANTI.md` sebelum S3.
 
-**Path absolut.** Semua script dipanggil dari folder skill:
-`SKILL = ~/.claude/skills/minecraft-story` → `node SKILL/scripts/...`.
-Jalankan dari root repo (tempat `projects/` dan `.rcon.json`).
-Folder skill di tempat lain? `node <folder-skill>/scripts/install.mjs` menulis ulang path di agent yang dipasang; `SKILL` di dokumen ini = folder itu.
+`SKILL = ~/.claude/skills/minecraft-story`. Semua perintah dijalankan dari root repo (tempat
+`projects/`). Skrip `scripts/mcshort/` dan `scripts/mccheck/` ada di repo; skrip `SKILL/scripts/` ada di skill.
 
-## Prinsip pipeline (jalur P1; jalur R punya aturannya sendiri di bagian "Jalur R")
-1. **Yang bisa dikodekan, dikodekan.** World, blok, mob, prop, kamera, dan render berupa file + command.
-2. **Satu shot = empat lapisan, satu pemilik per lapisan.**
-   - Lapisannya: `shots/<shot>/{base,world,visual,camera}.json`.
-   - `compile_shots.mjs` menggabungkannya jadi `shots/<shot>.json`, satu-satunya file yang dijalankan.
-   - Hasil compile tidak pernah diedit tangan.
-3. **Satu sistem koordinat.** `LAYOUT.json` (dari storyboard-director) memuat origin, bbox, arah depan, dan anchor bernama tiap set. Semua agent menunjuk posisi lewat anchor, bukan angka tebakan.
-4. **Kepemilikan ketat.**
-   - `ownership.json` mendefinisikan wilayah tiap agent.
-   - Hook di frontmatter agent menolak tulisan di luar wilayah.
-   - `check_ownership.mjs` mengaudit hasil setelah wave.
-   - Butuh perubahan di luar wilayah → tulis ke `REQUESTS/`.
-5. **Deterministik.** Gamerule dikunci, seed dicatat, animasi jalan di 20 tps, render 30 fps.
-6. **VO dikunci sebelum take.** Key kamera memakai `t` 0..1, jadi timing VO hanya mengubah frame lewat compile ulang. Isi lapisan tidak perlu diubah.
-
-## Struktur project (buat di awal)
-```
-projects/<slug>/
-  refs/  FORMULA.md  SCRIPT.md  ORIGINALITY.md  CAST.md  assets/skins/
-  SHOTLIST.md        # storyboard + SET LIST (storyboard-director)
-  LAYOUT.json        # origin/bbox/front/anchor per set (storyboard-director) — BACA SAJA setelah GATE 5
-  LOOK.md            # waktu/cuaca/cahaya/shader per scene (visual-director)
-  shots/
-    <shot>/base.json     # storyboard-director — BACA SAJA setelah GATE 5
-    <shot>/world.json    # set-builder
-    <shot>/visual.json   # visual-director
-    <shot>/camera.json   # camera-director
-    <shot>.json          # HASIL compile_shots.mjs — jangan edit
-  sets/<set>/        # SPEC.md, <set>.mjs, build/<set>.mcfunction (set-builder untuk set itu)
-  REQUESTS/          # <agent>__<topik>.md — permintaan lintas wilayah; orchestrator merangkum ke REQUESTS.md
-  CONTINUITY.md      # hasil continuity-checker (ditulis orchestrator)
-  .wave/             # snapshot.json, compile.json (dibuat script)
-  scarpet/  captures/<shot>/  audio/  PUBLISH.md  MODLIST.txt
-```
-
-## Peta agent & model
-| Step | Agent | Model | Tulis (MILIKKU) |
+## Agent
+| Agent | Model | Kapan | Menulis |
 |---|---|---|---|
-| 1 | formula-analyst | opus | FORMULA.md |
-| 2 | script-writer | opus | SCRIPT.md |
-| 3 | originality-checker | sonnet | ORIGINALITY.md |
-| 5 | storyboard-director | sonnet | SHOTLIST.md, LAYOUT.json, shots/*/base.json |
-| 6 | set-builder (×1 per set) | sonnet | sets/<set>/**, shots/<shot>/world.json (shot di set itu) |
-| 6 | visual-director | sonnet | LOOK.md, shots/*/visual.json |
-| 6 | camera-director | sonnet | shots/*/camera.json |
-| 6 | continuity-checker | sonnet | — (Read/Glob/Grep saja; hasil di balasan) |
-| 9 | packager-qa | haiku | PUBLISH.md, captions.srt, QA.md |
-Step 0, 4, 7, 8 dikerjakan orchestrator.
+| sutradara (sesi utama) | model sesi | selalu | semua file kreatif + blocking |
+| `script-writer` | opus | S1, hanya kalau user tidak memberi script | SCRIPT.md |
+| `formula-analyst` | opus | opsional, hanya kalau user memberi script referensi | FORMULA.md |
+| `mc-builder` | opus | S4: role `world` selalu, role `fx` hanya kalau ada item BUILD | dunia, anchor, FX baru |
+| `mc-keyer` | opus | S6, satu per section, semua dalam SATU pesan, background | key section-nya |
+| `sound-designer` | sonnet | S6, paralel dengan keyer | `audio/SOUND_PLAN.md`, sumber SFX/musik |
+| `packager-qa` | haiku | S8 | PUBLISH.md, captions.srt, QA.md |
 
-Jalur R memakai agent Step 1–3 dan `packager-qa` dari tabel ini. Step 5–8 diganti agent build dan keying yang dipanggil dengan brief per proyek (lihat "Jalur R").
+Agent terpasang dari `SKILL/agents/` dengan `node SKILL/scripts/install.mjs`; cek `node SKILL/scripts/doctor.mjs`
+→ 0 FAIL. Paralel dibagi **per section** (potongan waktu video), bukan per bidang: posisi figur dan posisi lensa
+adalah satu keputusan, jadi kamera tidak punya agent sendiri.
 
-**Agent harus terpasang.** File sumber ada di `SKILL/agents/`. Pasang dengan `node SKILL/scripts/install.mjs` (menyalin ke `~/.claude/agents/` dan menyesuaikan path hook), mulai sesi baru, lalu `node SKILL/scripts/doctor.mjs` → harus **0 FAIL**. Kalau agent tidak muncul sebagai tipe subagent atau path hook salah, kunci kepemilikan tidak jalan (tanpa peringatan). Jangan jalankan wave tanpa kunci.
+## Sesi, STATE, OWNER
+Satu short = tiga sesi sutradara: **pre** (S0–S5, berakhir di GATE STORYBOARD), **build** (S6–S7, berakhir di GATE
+DRAFT), **finish** (S8). Dengan gate per section (S5 f) pre dan build bertumpuk; batasnya tetap GATE STORYBOARD
+terakhir dan GATE DRAFT. `projects/<slug>/STATE.md` (≤ 40 baris: `Mode gate:`, gate yang lolos, file kunci,
+keputusan user, yang terbuka, langkah berikut, biaya) ditulis **setiap kali sebuah gate lolos atau sebuah keyer
+melapor**, bukan hanya di akhir sesi: konteks bisa habis kapan saja (proof run _sbtest: STATE baru ditulis di akhir).
+Biaya: `python scripts/mcshort/token_report.py since <mulai short>` di akhir S5, S7 dan S8; % mingguan ditulis ke STATE
+dan disebut ke user dalam satu baris. Sesi berikut membaca SKILL.md + STATE.md, bukan transcript lama. `projects/<slug>/OWNER` = nama sesi yang sedang menulis; sesi lain hanya membaca.
 
-**Subagent sonnet gagal?** Ulangi agent yang sama dengan `model: opus`. Jangan kerjakan lapisannya sendiri di orchestrator, karena itu melanggar kepemilikan.
+## R0 — Engine (sekali per repo)
+Harus ada: `src/minecraft/` (`McShort.tsx`, `VoxelWorld.tsx`, `McPost.tsx`, `Actors.tsx`, `mobs/`, composition
+`McShort` di `src/Root.tsx`), `scripts/mccheck/` (mcq, gate, sets), `scripts/mcshort/`, tekstur di
+`public/mc-preview/` (dari Minecraft Java milik user), `remotion.config.ts` dengan `setChromiumOpenGlRenderer("angle")`.
+Tidak ada → engine dari repo publik claude-shorts-skills, folder `engines/minecraft/`: salin, `npm install` (versi
+paket jangan di-upgrade), tekstur `python -I tools/mc_extract.py --jar <versions/<ver>/<ver>.jar>`, tes
+`python demo/build_demo.py` + render `McDemo`. User tidak punya `.jar` atau tes gagal → **BERHENTI** dan jelaskan
+(HARD LIMITS 8).
 
----
+## S0 — Intake
+`python scripts/gold/gold_check.py due` (ada yang due → tawarkan cek 7 hari dulu, lihat S8). Tanya SEKALIGUS:
+1. Script: sudah ada (tempel / path) atau ditulis dari ide (+ script referensi kalau ada → `refs/`).
+2. Skin: path PNG per karakter (nama file = id aktor = slug nama, mis. `ruby`, `kid1`).
+3. Sumber VO: suara user (`audio/vo.wav`) atau ElevenLabs (minta OK sebelum memakai kredit).
+Tulis `STATE.md`. Yang sudah dijawab di prompt tidak ditanya lagi.
 
-## Step 0 — Intake
-Tanya (sekaligus, singkat):
-1. Script referensi (minimal 2, ideal 3–5). Simpan ke `refs/`.
-2. Ide cerita / tema (atau "bebas" → nanti kasih 5 konsep).
-3. Path produksi:
-   - **R — Render Remotion (DEFAULT)**: tanpa game. Syarat: engine Minecraft ada di repo (cek R0 di bagian "Jalur R").
-   - **P1 — Code-driven in-game**: Scarpet + BBS + ReplayMod. Butuh Minecraft Java **1.20.1 + Fabric** + **dedicated server lokal** (RCON) + client terpisah (TOOLS.md §0).
-   - **P2 — Hybrid**: P1 + Blender/MCprep untuk shot `[ANIM]`.
-   - **P3 — Blender penuh.**
-   - **P4 — Mine-imator** (mesin lemah).
-4. Suara VO: suara user sendiri (kirim wav) atau ElevenLabs (minta OK sebelum memakai kredit).
+## S1 — Script
+- **Dari user = TERKUNCI.** Simpan apa adanya ke `SCRIPT.md` (format RULES.md; boleh menambah `Bxx | ` di depan
+  baris, kata tidak diubah satu huruf). Tidak ada analisa formula, konsep, originality check, skor, cek VOICE, atau
+  cek jumlah kata. Kalimat yang sulit divisualkan = tugas shotlist, bukan alasan mengusulkan revisi.
+- **Tidak ada script**: `script-writer` satu kali jalan (dengan FORMULA.md dari `formula-analyst` kalau user memberi
+  referensi). User membaca, lanjut. Revisi hanya kalau user minta.
+- Satu baris info: `node SKILL/scripts/word_count.mjs projects/<slug>/SCRIPT.md` (kata + estimasi), dan satu baris
+  `SERIES_LOG.md` (+ satu baris peringatan kalau mirip 3 short terakhir). Tidak pernah memblokir.
 
-## Step 0.5 — Setup stack (sekali per mesin)
-**Jalur R:** jalankan R0 (cek engine) di bagian "Jalur R", lalu lewati sisa Step 0.5.
+## S2 — Cast + VO
+1. `CAST.md`: id | skin | tinggi | peran | ciri yang wajib terbaca. Cek skin:
+   `node SKILL/scripts/check_skin.mjs projects/<slug>/assets/skins/`.
+2. `audio/vo.wav`: suara user, atau ElevenLabs setelah OK. VO mengalir; jeda panjang dipotong lembut dari suaranya.
+3. `audio/words.json` (`[{w,s,e}]`) dari alignment audio asli (`python scripts/words_from_voice.py` / faster-whisper),
+   bukan dibagi rata. ElevenLabs: cek kata di akhir kalimat (sering 0.3–0.6 s terlambat). Frame = `round(s*30)`.
+4. `audio/TIMING.md` per beat. Durasi video = durasi VO terkunci (`word_count.mjs --audio` sebagai info).
 
-**Jalur P1:** ikuti `TOOLS.md` §8:
-1. Server 1.20.1 Fabric (Carpet + WorldEdit, `enable-rcon=true`), lalu tes `node SKILL/scripts/mc/rcon.mjs --check`.
-2. Client 1.20.1 Fabric (Iris + BBS + ReplayMod + skin loader) → connect `localhost`.
-3. Copy `SKILL/scripts/mc/scarpet/*.sc` ke `<server>/config/carpet/scripts/`.
-4. Isi `.rcon.json` di root repo. World server: **superflat** (`level-type=minecraft\:flat`, `generate-structures=false`) supaya terrain asli tidak masuk bbox set.
-5. **Kunci command freeze.** Di Carpet 1.20.1 `tick freeze` adalah TOGGLE dan `tick unfreeze` belum tentu ada. Di server: `/tick freeze status`, coba `/tick freeze on` dan `/tick freeze off`. Tulis yang berfungsi ke `.rcon.json`:
-   `"tick_freeze": "tick freeze on", "tick_unfreeze": "tick freeze off"`. `shot.mjs` memakai dua key itu.
-6. **Tes tiap app scarpet di game** (berdiri di area kosong, ganti koordinat dengan posisimu):
-   - `/script load crowd` → `/script in crowd run wander('minecraft:villager',12,[x,y,z],8,2)` → 12 villager tersebar melingkar (bukan menumpuk) → `/script in crowd run clear()` → semua hilang.
-   - `/script in crowd run march('minecraft:pillager',6,[x,y,z],[x+20,y,z],0.055)` → barisan bergerak ke +x dan menghadap arah jalan → `clear()`.
-   - `/script load wall` → `/script in wall run ring_now([x,y,z],10,4,'minecraft:stone_bricks',1)` → lingkaran penuh.
-   - `/script load env` → `/script in env run torches([x,y,z],[x+8,y,z+8],4)`.
-   - `/script load actor` → summon 1 villager bernama `tes` → `/script in actor run follow('tes',[[x,y,z],[x+5,y,z]],0.06)`.
-   Ada error di chat/log? Perbaiki app-nya dulu (catat di `scripts/mc/README.md`).
-7. `node SKILL/scripts/doctor.mjs --rcon` → 0 FAIL.
+## S3 — Shotlist (isi saja, belum gaya)
+`SHOTLIST.md` menjawab "apa yang penonton lihat di kata ini". Kamera dan framing TIDAK diputuskan di sini.
+- **World W0**: satu dunia bersama (tanpa set palsu per shot): zona dengan koordinat, arah depan, titik berdiri,
+  tabel **Stages** (varian blok per tahap cerita). Nama anchor/kamera ditulis dalam backtick (`ruby_plaza`, `HIGH`).
+- **Cast**: id kanonik (sama dengan CAST.md).
+- **Shots**: `| id | beat | a-b (n f) | @word(f) ... | where | trans | picture | cast | build |`
+  - `a-b` dari `words.json`, shot bersambung mulai frame 0; `@word(f)` = frame kata; `where` = zona/anchor W0 (dalam
+    backtick); `trans` = `-` sampai S5; `picture` = APA yang terlihat; `build` = EXISTS / REUSE / BUILD + id item.
+- **New build items**: tiap item EXISTS (ada di ENGINE_API "FX already built"), REUSE (contoh di FX.md short lama),
+  atau BUILD (benar-benar baru, dengan id `R1..Rn`).
+- Cek mekanis: `python scripts/mcshort/check_shotlist.py <slug>` (cue vs words.json, celah/tumpang tindih, anchor +
+  cast dikenal). FAIL diperbaiki sendiri sampai 0 FAIL. Tidak ada skor.
 
-Kalau langkah 5–7 gagal, jangan lanjut ke Step 8.
+## S4 — Dunia + FX
+1. `python scripts/mcshort/new_project.py <slug>` → `anim/project.json` (section ≤ 5 shot; geser batasnya ke batas
+   sekuens kalau perlu), `anim/autokey.json` (kerangka), `anim/hooks.py`, `anim/KEYING_BRIEF.md`, dua baris
+   composition untuk `src/Root.tsx`: **tempel sekarang, wajib** (cek `grep -n '"<Comp>"' src/Root.tsx`), karena
+   render_draft/final butuh composition dengan durasi short ini. Isi bagian cerita KEYING_BRIEF (≤ 1.5k token).
+   Hanya untuk salinan tes (`_sbtest`) boleh numpang composition short asal yang durasinya sama + `--base
+   mc-preview/<slug>/short`; tulis itu di STATE.
+2. `subagent_type: mc-builder`, background, satu pesan: `<slug> world` (selalu) dan `<slug> fx` + id item BUILD
+   (hanya kalau ada). Hasil: W0 + varian stage, `sets/anchors.json` (anchor, titik berdiri, kamera bernama), SETS.md,
+   still bukti; FX baru + FX.md.
+   Sebelum menulis item BUILD fx: `grep -n '^| B' FX_BACKLOG.md`. Kartu yang butuh baris backlog → item BUILD dengan
+   id itu (mc-builder menghapus barisnya setelah jadi). Baris backlog lain TIDAK dibangun kecuali user minta
+   ("kerjakan backlog FX").
+3. Setelah builder: `python scripts/mcshort/catalog.py` (ENGINE_API ikut fitur baru), cek `git status`/diff,
+   `python scripts/mccheck/sets.py <slug>` → 0 FAIL, `check_shotlist.py <slug>` lagi (anchor sekarang dari anchors.json).
 
-Cek pipeline tanpa server: `node SKILL/tests/run_tests.mjs` → harus "0 gagal".
+## S5 — Storyboard (inti; sutradara sendiri)
+**a. Sekuens.** Bagi video jadi 3–6 sekuens. Tiap sekuens: satu ide visual (mis. "kamera makin rendah dan dekat,
+ruang makin sempit"), energi kamera, look, ritme ukuran shot. Tulis juga **busur kamera** seluruh video: bagaimana
+gambar berubah dari hook ke twist ke penutup.
 
-## Step 1 — Analisa formula → `formula-analyst`
-Hasilnya `FORMULA.md`: beat map + timing %, pola hook, ritme, device retensi, dan daftar JANGAN DITIRU. **GATE 1.**
+**b. Kartu per shot** di `STORYBOARD.md`:
+```
+### S12 · f 1840–1921 · "...the WALL starts to crack"
+Tujuan   : satu kalimat, apa yang harus dipahami atau dirasakan penonton
+Subjek   : apa yang wajib terbaca di layar HP
+Frame    : komposisi awal → komposisi akhir
+Kamera   : dari mana, gerak, mulai di kata apa, alasan geraknya
+Staging  : siapa di mana, hadap ke mana; lapisan depan / tengah / belakang
+Look     : waktu, cahaya, grade
+Sambung  : transisi masuk + kenapa; kaitan ke shot sebelum/sesudah (arah layar, arah pandang, match cut)
+Suara    : SFX atau perubahan musik yang jatuh di shot ini
+```
+Transisi kartu ditulis juga ke kolom `trans` SHOTLIST (HC / SD / XD).
 
-## Step 2 — Konsep + Script → `script-writer`
-1. 5 konsep (logline + aturan dunia + twist). **GATE 2a**: user pilih.
-2. `SCRIPT.md` (format RULES §C). Cek dengan `node SKILL/scripts/word_count.mjs projects/<slug>/SCRIPT.md`. Target 347–368 kata (VO 2:10–2:14).
-3. Tampilkan script English (KEY WORDS CAPS), terjemahan Indonesia, dan 3 judul.
+**c. Blocking.** Tiap kartu langsung jadi entri di `anim/autokey.json`: `cam` (`from` + `move`/`moves`, mulai di
+`@word`), `figs` di anchor dengan `facing`/`look`, `compose` (see / min / count / open) sesuai Subjek kartu, `raw` untuk
+look. **Belum ada act.** Lalu:
+```
+python scripts/mcshort/autokey.py <slug> --spec projects/<slug>/anim/autokey.json --base storyboard
+python scripts/mcshort/keys.py board <slug>
+node   scripts/mcshort/render_key.mjs <slug> storyboard
+python scripts/mcshort/keys.py boardsheet <slug>
+```
+Baris pertama mengunci semua shot sekaligus dan menjalankan gate (FAIL teknis diperbaiki sekarang, bukan di keying).
+Hasil: `out/<slug>/storyboard/board_*.png` berurutan cerita, label id + kata VO. Per shot: still `a` (awal), sampai 2
+still tengah `m-<kejadian>` (label cyan: bolt, wave setengah jalan, pintu terbuka, boom, titik `see` bernama pada
+katanya) dan `z` (akhir). Kejadian yang tidak muncul sebagai still tengah tidak dipasang di `raw`/`see` blocking.
+Ulang sebagian: `autokey.py <slug> 31-39 ...` hanya meng-key ulang shot itu; shot lain di base `storyboard` dipertahankan
+(`--fresh` = semua shot lain jadi placeholder). Daftar sid: `26,27`, `26 27` atau `26-30`; sid yang tidak ada = FAIL.
 
-## Step 3 — Cek transformative → `originality-checker`
-Jalankan `node SKILL/scripts/overlap_check.mjs projects/<slug>/SCRIPT.md projects/<slug>/refs/`.
-Gagal kalau: ada 6-gram yang sama, overlap 4-gram > 3%, atau premis/twist sama. Maksimal 2 loop revisi. **GATE 3** (script terkunci).
+**c2. Kelayakan kartu (sebelum d).** Board hanya menunjukkan awal dan akhir shot, jadi kartu yang tidak bisa dieksekusi
+baru ketahuan di keying (proof run _sbtest: 31 grid terlalu besar, 32 framing, 33 ring keluar safe zone, 37 timing
+band, 39 witch tertutup kandang, semua diubah keyer). Buktikan setiap kartu bisa jalan sekarang:
+- Setiap hal di **Subjek** = satu entri `compose.see` di frame saat ia harus terbaca (`"f": ["@word", ...]`): figur
+  dengan `id` + `min`, benda/tempat dengan `name` + `at`. Kerumunan = `count`.
+- Kejadian di tengah shot yang diandalkan kartu (bolt, wave, pintu, patch, ledakan) = di `raw` pada `@word`-nya, plus
+  satu `see` titik di frame itu, supaya gate mengecek ia terlihat, tidak terhalang, dan di dalam safe zone.
+- Gate base `storyboard` harus 0 FAIL termasuk SEE / SEE_SMALL / COUNT. Subjek yang tidak bisa lulus (terhalang
+  geometri, figur terlalu kecil, keluar safe zone) = **ubah kartunya sekarang** dan sebut di GATE sebagai "kartu diubah",
+  jangan diserahkan ke keyer.
+- Ukuran benda yang terlihat dari dekat (grid, item, rod di depan lensa) dicek di still akhir, bukan ditebak.
 
-## Step 4 — Skin karakter (orchestrator)
-1. Dari SCRIPT.md: karakter utama + peran + 1 kalimat visual. **Id aktor = slug nama** (`ruby`, `kid1`).
-2. User upload skin PNG per karakter (nama file = id).
-3. Validasi: `node SKILL/scripts/check_skin.mjs projects/<slug>/assets/skins/`.
-4. Tulis `CAST.md`: id | file skin | nama fake player / aktor BBS | tipe arm | warna dominan | ciri yang harus kelihatan.
-5. **Jalur P1 saja.** Jalur R mendaftarkan skin di renderer (agent `infra` di Wave A), tidak lewat client. Pasang skin ke client (manual, sekali per karakter): untuk fake player lewat skin lokal CustomSkinLoader (file bernama nama fake player; lokasi folder: lihat dokumentasi CustomSkinLoader), untuk aktor BBS lewat form BBS. Nama fake player di CAST.md = nama yang dipakai visual-director (`"fake"`).
+**d. Nilai board sendiri sebelum menunjukkan** (pertanyaan, bukan checklist):
+- Dengan suara dimatikan, apakah ceritanya terbaca dari gambar saja?
+- Ada dua shot bersebelahan yang terlihat sama (ukuran, sudut, tinggi kamera)?
+- Subjek tiap shot terbaca dalam ukuran layar HP?
+- Penonton tahu di mana mereka berada sebelum masuk close-up?
+- Twist mendapat gambar paling kuat di video?
+Perbaiki kartu + blocking, render ulang hanya shot yang berubah (`render_key.mjs <slug> storyboard <sid,sid>`).
 
-**GATE 4.**
+**e. GATE STORYBOARD:** tunjukkan board + ringkasan sekuens + busur kamera + 3 shot paling berisiko. Setelah user
+setuju: `SHOTLIST.md`, `STORYBOARD.md`, `anim/autokey.json`, `SCRIPT.md`, `CAST.md`, `audio/` jadi **BACA SAJA**.
+Akhiri sesi "pre".
 
-## Step 5 — Storyboard + LAYOUT → `storyboard-director`
-Hasilnya:
-- `SHOTLIST.md`, termasuk **SET LIST** dengan zona berkoordinat.
-- `LAYOUT.json`: origin, bbox, front, dan anchor `actor` / `landmark` / `cam_entry` per set. Jarak antar set ≥ 256 blok.
-- `shots/<shot>/base.json` per shot.
+**f. Kapan berhenti (aturan gate).** Dua mode, dicatat di STATE.md baris `Mode gate:`.
+- **Per section (default).** Busur kamera + sekuens disetujui sekali di awal (board kosong boleh, cukup teks). Lalu
+  tiap section (potongan yang sama dengan keyer): kartu → blocking → c2 → board → GATE section itu. Setelah OK,
+  keyer section itu boleh langsung jalan di background (S6) sambil storyboard section berikut dibuat. Kartu section
+  yang sudah OK jadi BACA SAJA; section berikut tidak boleh mengubahnya tanpa bertanya.
+- **Tanpa berhenti.** User bilang "langsung kerjakan", "terus saja", "jangan berhenti" (proof run _sbtest:
+  "langsung kerjakan 5 langkah") → sisa storyboard + keying jalan tanpa gate. Catat di STATE: `Mode gate: tanpa
+  berhenti sejak section <n> (user, <tanggal>)`. Di akhir: satu laporan dengan semua board + daftar kartu yang
+  diubah. Tetap BERHENTI dan bertanya kalau: Tujuan atau Subjek kartu harus berubah (bukan hanya kamera), beat cerita
+  dihapus (mis. witch S39), HARD LIMIT tidak bisa dipenuhi, kredit berbayar, atau hapus/timpa file milik user.
+- **GATE DRAFT selalu berhenti**, di mode apa pun.
 
-Sebelum GATE 5, orchestrator menjalankan
-`node SKILL/scripts/compile_shots.mjs projects/<slug> --partial --dry`.
-Semua FAIL dengan label `LAYOUT` harus nol.
+## S6 — Keying ‖ rencana suara (satu pesan, semua background)
+- `subagent_type: mc-keyer`, satu per section, prompt baris 1 = `<slug> <n>` (+ catatan per section kalau perlu).
+  Keyer mengeksekusi storyboard: menyalin entri blocking shot-nya ke `anim/autokey/sec<n>.json`, menambah akting,
+  timing, FX, dan menghaluskan gerak. Ukuran shot, sudut, subjek, dan tujuan kartu tidak diubah; kartu yang tidak
+  bisa dicapai dilaporkan.
+- `subagent_type: sound-designer`, prompt `<slug>`: `audio/SOUND_PLAN.md` (peta musik per sekuens, daftar SFX + sumber,
+  cue terikat ke `@word` atau kejadian shot) dan sumbernya di `audio/`. Sekali untuk **seluruh** video, setelah semua
+  kartu disetujui. Kartu yang berubah sesudahnya (beat dihapus, kejadian pindah) → sound-designer lagi untuk shot itu
+  saja (baris 2 prompt: `shots <sid,sid>`).
+- Laporan keyer menyebut shot terbuka → mc-keyer BARU untuk sisa itu (dari `out/<slug>/key-<n>/STATUS.txt`).
+- Laporan keyer "NEW features needed" / STATUS.txt → satu baris di `FX_BACKLOG.md` per kebutuhan (sudah ada →
+  tambah sid ke "Seen in"). Shot itu tetap dikunci dengan workaround; renderer tidak disentuh di S6.
+- Semua section selesai: `python scripts/mcshort/build.py <slug> --base short` → gate seluruh short 0 FAIL.
 
-Tunjukkan ke user:
-- tabel shot,
-- daftar set + anchor,
-- 3 shot paling sulit.
+## S7 — Draft
+1. Gambar: `keys.py frames <slug> short` → `render_key.mjs <slug> short` → `keys.py sheet <slug> short`. Bandingkan tiap
+   baris sheet dengan kartunya (bukan sekadar gate PASS). Shot meleset → mc-keyer baru untuk section itu dengan
+   daftar perbaikan saja.
+2. Suara.
+   - **SFX = `python scripts/mcsound/cues.py <slug> --check`** (sejak 2026-12-02; tidak menyalin `sfx_build.py` lagi).
+     Ini membaca tabel `## Cues` SOUND_PLAN dan menaruh tiap cue dari words.json dan direction.json short ini
+     (`06:bolts[0]`, `04:doors[0]+3`, `12:acts.ruby[panicJump]`, `07:waves[max]`). `--check` mencetak frame tiap baris,
+     shot tanpa cue, dan FAIL per baris untuk kata, kejadian, atau sumber yang tidak ada. FAIL → perbaiki barisnya
+     (kejadian pindah atau dihapus di keying) atau sound-designer `shots <sid>`. 0 FAIL → jalankan tanpa `--check` →
+     `audio/build/out/sfx_main.wav`, `sfx_boom.wav`, `sfx_cues.json`, `thunder_frames.json` (baris `dip`).
+     Gambar berubah setelah ini → jalankan lagi saja, frame ikut direction yang baru.
+   - Skor + mix masih per short (`score_<slug>.py`, `mix.py`, `dsp.py`/`inst_vsco.py` dari short terakhir yang mirip):
+     - [ ] `grep -n "<slug-lama>" audio/build/*.py` → semua path ke slug ini (`frames.py` DIRECTION, `mix.py` STEMS2,
+       judul `MIX.md`).
+     - [ ] Skor ditulis ulang dari peta musik SOUND_PLAN, bukan dipakai apa adanya.
+     - [ ] Sumber musik ada di `audio/music/` + `SOURCE.md`.
+   - Mix sementara (HARD LIMITS 16); jumlah cue di `MIX.md` = baris `sfx_cues.json`.
+3. Draft 30 fps: `node scripts/render_draft.mjs <Comp> out/<slug>/draft/<slug>_draft1.mp4 projects/<slug>/audio/mix.wav`
+   lewat Bash `run_in_background` (`<Comp>` = composition dari S4 langkah 1; tidak ada → tempel dulu, jangan numpang). Gerak yang perlu video: periksa klip pendek shot itu saja.
+4. **GATE DRAFT:** draft + daftar SFX (user mendengar langsung) + yang masih terbuka + biaya sejauh ini
+   (`token_report.py since`). STATE.md diperbarui sebelum draft ditunjukkan. Revisi → pemilik section
+   (agent baru dengan daftar perbaikan), merge ulang, draft ulang. Akhiri sesi "build".
 
-**GATE 5.** Setelah ini `LAYOUT.json`, `base.json`, `SHOTLIST.md`, `SCRIPT.md` dan `CAST.md` jadi BACA SAJA.
-
-## Step 6 — Wave Produksi (paralel)
-0. **Kunci aktif?** `node SKILL/scripts/doctor.mjs` → 0 FAIL. Kalau FAIL: `install.mjs`, sesi baru, ulangi.
-1. **Snapshot**: `node SKILL/scripts/check_ownership.mjs projects/<slug> --snapshot`
-2. **Spawn dalam SATU pesan**, semua `run_in_background`:
-   - satu `set-builder` per set di LAYOUT (prompt baris pertama `SET: <set>`, lalu slug project),
-   - satu `visual-director`,
-   - satu `camera-director`.
-
-   Prompt hanya berisi slug + (untuk set-builder) nama set. Semua aturan ada di file agent.
-3. **Selama wave tidak ada yang mengirim command ke server**, termasuk orchestrator. Agent hanya menghasilkan file.
-4. Setelah semua agent selesai:
-   - `node SKILL/scripts/check_ownership.mjs projects/<slug> --verify`. Kalau FAIL, kembalikan file itu dan ulangi agent pemiliknya.
-   - Rangkum `REQUESTS/*.md` ke `REQUESTS.md`. Setujui atau tolak tiap permintaan bersama user.
-   - Permintaan yang disetujui dikerjakan oleh **pemilik file itu** (panggil ulang agentnya), bukan oleh peminta.
-   - Perubahan LAYOUT/base berarti membuka lagi GATE 5 untuk file itu.
-5. **Compile**: `node SKILL/scripts/compile_shots.mjs projects/<slug>`. Sebelum Step 7, timing masih estimasi.
-   - Tiap FAIL menyebut file dan pemiliknya, jadi panggil ulang agent pemilik itu saja.
-   - Maksimal 2 putaran, lalu tanya user.
-6. **Continuity**: panggil `continuity-checker`. Tulis balasannya ke `CONTINUITY.md`, lalu kirim FAIL ke pemilik masing-masing (maksimal 2 putaran).
-7. **GATE 6**: tunjukkan hasil compile (OK/WARN/FAIL per shot), tabel continuity, SPEC tiap set, dan REQUESTS terbuka.
-
-## Step 7 — VO & timing lock (orchestrator)
-1. Generate VO dari SCRIPT.md (minta OK user sebelum memakai kredit).
-2. Ukur: `node SKILL/scripts/word_count.mjs projects/<slug>/SCRIPT.md --audio projects/<slug>/audio/vo.wav`. Target VO 2:10–2:14.
-3. Tulis `audio/TIMING.md` (`| B01 | mulai | selesai | durasi |`, detik) dan `audio/words.json` (`[{w,s,e}]`) untuk `start_word`.
-4. **Compile ulang**: `compile_shots.mjs projects/<slug>`. Sekarang `timing: "vo"` dan total harus tepat 4050 frame.
-5. Musik + SFX list dari SHOTLIST.md (rekaman saja; tunjukkan daftar dulu). Musik ditaruh di `audio/music/`.
-   `audio/mix.wav` = milik orchestrator: taruh mix buatan sendiri di situ, atau biarkan `assemble.mjs` (Step 9) membuatnya dari `vo.wav` + file pertama di `audio/music/`.
-
-`TIMING.md` dan `words.json` harus dari timestamp kata audio asli (alignment, mis. Whisper word timestamps), bukan dibagi rata.
-
-**GATE 7** (timing terkunci).
-
-## Step 8 — Take & render (orchestrator, code-driven)
-Detail di `PIPELINE.md` §4. Per shot:
-1. Client berdiri di set shot itu (mode spectator). Set tidak perlu dibangun terpisah: `prep` memuat chunk (`forceload`) dan membangun set.
-2. **Dry run**: `node SKILL/scripts/mc/shot.mjs projects/<slug>/shots/<shot>.json --dry`, lalu baca `captures/<shot>/commands.txt`.
-3. **Prep**: `--run --only prep` (pre, build, actors, load). Dunia beku, set dan aktor siap, app scarpet ter-load.
-   - Ada baris `ERR` atau "command GAGAL" → shot belum siap. Perbaiki penyebabnya, ulangi prep. Jangan lanjut ke take.
-4. **Inspeksi framing** (manual, cepat): ketik perintah `/tp @s …` yang tercetak di `commands.txt` (posisi + yaw/pitch `camera.keys[0]`).
-   - Salah → perbaiki di **lapisan pemiliknya**.
-   - Lalu compile ulang dan ulangi langkah 3.
-5. **Take**: mulai rekam ReplayMod → `--run --only take` (unfreeze, lalu scarpet) → tunggu `frames/30 + 1` detik → stop → `captures/<shot>/take01.mcpr`.
-6. **Kamera**: ReplayMod camera path dari `camera.keys`: tiap key punya `pos`, `yaw`, `pitch` dan `f` (detik = f/30). Satu `fov` per shot, diatur di opsi game sebelum render.
-7. **Render**: 1080×1920, 30 fps, shader aktif → `captures/<shot>/render.mp4`.
-8. **Catat** satu baris di `captures/NOTES.md`.
-
-Shot `[BBS]` dan `[ANIM]`: lihat PIPELINE.md §4b.
-
-## Step 9 — Assembly (orchestrator) → Packaging & QA (`packager-qa`)
-1. **Cek render**: `node SKILL/scripts/assemble.mjs projects/<slug> --check`. Tiap shot harus punya `render.mp4` 1080×1920 dengan jumlah frame ≥ `frames`. Shot FAIL → render ulang shot itu saja.
-2. **Gabung + mux**: `node SKILL/scripts/assemble.mjs projects/<slug>` → `final.mp4`, tepat 4050 frame (2:15.0), audio dari `audio/mix.wav`. Laporan di `.wave/assemble.json`. Ganti nama file jadi judul upload setelah QA.
-3. `packager-qa`: `PUBLISH.md`, `captions.srt`, `QA.md`. Caption green-screen pakai skill `captions` (selalu diserahkan).
-
----
-
-## Jalur R — Render Remotion tanpa game (DEFAULT)
-Jalur ini dipakai untuk "The Tapper" (remake) dan "Mined, Not Born". Gambarnya 100% dari renderer Minecraft milik repo (three.js + Remotion, composition `McShort`), bukan rekaman game. Tidak perlu Minecraft, server, RCON, Carpet, BBS, atau ReplayMod.
-- Step 1–4 sama seperti di atas.
-- Step 5–9 (LAYOUT.json, lapisan `shots/<shot>/*.json`, `compile_shots.mjs`, scarpet, `shot.mjs`, `assemble.mjs`) **tidak dipakai**.
-- Aturan user tetap berlaku untuk setiap shot: tidak pernah beku (idle pada semua figur, termasuk figuran), antisipasi + overshoot, tidak tembus dan tidak z-fighting, kaki di atas blok, figur di zona aman Shorts (x 4–84 %, y 8–75 %), kamera setinggi mata kecuali subjeknya tinggi, kamera cepat tapi halus (eased), gambar = isi kalimat tepat pada katanya, tanpa kartu judul/tanggal/tempat, botak kecuali cerita butuh rambut, **tanpa depth of field** (lens McPost mati).
-
-### R0 — Cek engine (sekali per repo)
-Di root repo harus ada semuanya:
-- `src/minecraft/` dengan `McShort.tsx`, `VoxelWorld.tsx`, `McPost.tsx`, `Actors.tsx`, `mobs/`, dan composition `McShort` terdaftar di `src/Root.tsx`;
-- `scripts/mccheck/` (`mcq.py` untuk query, `gate.py` untuk staging gate);
-- tekstur di `public/mc-preview/`, di-stage dari Minecraft Java milik user sendiri (tekstur Mojang jangan di-commit atau dibagikan);
-- `remotion.config.ts` dengan `Config.setChromiumOpenGlRenderer("angle")` (render GPU; software GL kira-kira 20x lebih lambat).
-
-Ada yang tidak ada → pakai engine dari repo publik [claude-shorts-skills](https://github.com/fahniazz/claude-shorts-skills), folder `engines/minecraft/` (project Remotion siap pakai, **tanpa tekstur**):
-1. Salin folder itu jadi project kerja, lalu `npm install` (versi paket di `package.json` jangan di-upgrade: `@react-three/postprocessing` yang lebih baru membuat frame hitam).
-2. Tekstur dari Minecraft Java milik user sendiri: `python -I tools/mc_extract.py --jar <versions/<ver>/<ver>.jar>` → `mc-assets/` (tidak di-commit, tidak dibagikan). Butuh Python + Pillow + numpy.
-3. Tes: `python demo/build_demo.py`, lalu `npx remotion render src/index.ts McDemo out/demo.mp4`. Lihat beberapa frame-nya. Rumah, pohon, dan dua figur harus tampil dengan tekstur asli.
-4. Struktur project baru mengikuti engine itu: CLI `npm run mc -- mc-stage|mc-preview|mc-validate`, set di `public/mc-preview/<story>/<set>/`, base `<story>/short` (plan.json + direction.json + voice.wav), satu composition `McShort` per cerita di `src/Root.tsx`. `demo/build_demo.py` adalah contoh lengkap terkecil.
-
-User tidak punya Minecraft Java (tidak ada `.jar`) atau engine gagal dites → **BERHENTI**, jelaskan, lalu tawarkan jalur P1. **Jangan** membangun renderer pengganti seadanya (rumah = satu kotak besar dengan tekstur di-stretch, langit warna polos, dunia seperti pulau melayang): hasilnya tidak akan mirip video contoh.
-
-### R1 — Kunci VO dulu (setelah GATE 4, sebelum shotlist)
-Di jalur R, Step 7 pindah ke sini, karena setiap cue di shotlist memakai frame kata dari VO.
-1. VO: suara user (wav) atau ElevenLabs (minta OK sebelum memakai kredit). VO mengalir tanpa jeda panjang. Kalau perlu, potong jeda dengan lembut berdasarkan suaranya, bukan berdasarkan timing kata.
-2. `audio/words.json` (`[{w,s,e}]`) dari alignment audio asli (faster-whisper word timestamps), bukan dibagi rata. Untuk ElevenLabs, cek kata di akhir kalimat (sering mulai 0.3–0.6 s terlalu lambat) dan koreksi. Frame = `round(s*30)`.
-3. `audio/TIMING.md` per beat.
-4. Durasi video = durasi VO terkunci. Target panjang tetap mengikuti RULES.md §A; ukur dengan `word_count.mjs --audio`.
-
-**GATE 7** (VO dan timing terkunci).
-
-### R2 — SHOTLIST satu dunia (orchestrator)
-Tulis `SHOTLIST.md`, dikunci ke `words.json`. Isinya:
-- **Global rules**: aturan user di atas + aturan khusus cerita (warna terlarang, hitungan literal, dll.).
-- **World frame W0**: SATU dunia bersama untuk semua shot (tanpa set palsu per shot). Isinya zona dengan koordinat, arah hadap, kamera bernama, titik berdiri, dan tabel **Stages per zone** (varian blok per tahap cerita: lubang S0–S3, retakan, siang/malam, cutaway).
-- **Cast**: id kanonik per figur (sama di semua section).
-- **Shots**: tabel id | frames | Trans (XD = dissolve 12 f, SD = dissolve 6 f, HC = hard cut) | LOOK (grade: pagi, malam, flashback, imagine) | kamera | cue `@word(f)` (gambar jatuh TEPAT di frame kata itu) | aksi.
-- **New build items** (R1..Rn): fitur renderer yang belum ada (mob baru, efek, pose).
-- **Hardest shots**, **Risks**, dan **Draft-render checks** (frame kunci yang dinilai pertama).
-
-Cek setiap cue cocok dengan `words.json`. Disarankan: minta skor dari reviewer di agent/sesi baru (target ≥ 8.0, lalu terapkan editnya). Tunjukkan tabel shot, peta W0, dan 3 shot tersulit. **GATE 5.** Setelah ini SHOTLIST.md, SCRIPT.md, CAST.md, dan audio/ jadi BACA SAJA.
-
-### R3 — BUILD_PLAN + Wave A: build (paralel, 4 agent Opus, background)
-Tulis `BUILD_PLAN.md`: sumber kebenaran (read only), aturan user, dan tabel kepemilikan. Spawn dalam SATU pesan, `run_in_background`, `model: opus`. Tiap brief = BUILD_PLAN.md + barisnya sendiri.
-
-| Agent | Milik (boleh tulis) | Membangun |
-|---|---|---|
-| `world` | `projects/<slug>/sets/**`, backdrop di `src/minecraft/`, `public/mc-preview/<slug>/<set>/`, `out/<slug>/sets/` | generator dunia W0 + semua varian tahap, backdrop sampai tepi dunia tidak pernah terlihat, `sets/anchors.json` (semua anchor, titik berdiri, kamera bernama), `variants.json`, `SETS.md`, still bukti dari tiap kamera bernama |
-| `fx` | file efek di `src/minecraft/` (`McShort.tsx`, `McPost.tsx`, `Weather.tsx`, `Fluids.tsx`, file efek baru), bloknya sendiri di `types.ts` | efek dari New build items, setiap key baru disambungkan ke McShort, didokumentasikan di `FX.md` (bagian fx), composition tes `<Slug>FxTest` |
-| `actors` | `src/minecraft/Actors.tsx`, `mobs/**`, `props/**`, `FirstPerson.ts`, `Crowd.tsx`, bloknya sendiri di `types.ts` | pose, akting, mob, prop, kerumunan; `FX.md` (bagian actors), composition tes `<Slug>ActorTest` |
-| `infra` | `projects/<slug>/anim/**`, composition di `src/Root.tsx`, registrasi skin | `shots_lib.py` (timing `L/C/N`, helper kamera, cast), `build_shots.py` (merge section), `render_key/clip/60.mjs`, key frames + contact board, placeholder semua shot di kamera anchor (timeline penuh bisa dirender), pembagian section + `anim/KEYING_BRIEF.md` |
-
-Aturan Wave A:
-- File renderer bersama hanya **ditambah** (backward compatible): short lama harus tetap render sama. `npx tsc --noEmit` harus bersih.
-- `types.ts` dipakai bersama: hanya Edit kecil di blok yang diberi komentar pemiliknya, tidak pernah Write seluruh file.
-- Butuh perubahan di file orang lain → tulis `REQUESTS/<agent>__<topik>.md` dan cari jalan sementara. Orchestrator yang meneruskan ke pemiliknya.
-- Hook kepemilikan jalur P1 tidak berlaku di sini. Kepemilikan dijaga lewat brief, `REQUESTS/`, assert di `build_shots.py`, dan cek `git status`/diff oleh orchestrator setelah wave.
-- Repo yang sudah punya proyek jalur R: salin infra dari proyek terbaru (`BUILD_PLAN.md`, `anim/`, `KEYING_BRIEF.md`), jangan tulis dari nol.
-
-### R4 — Wave B: keying per section (paralel, Opus)
-Bagi shot jadi 4–6 section (sekitar 12–15 shot per section). Section n memiliki modul `anim/sec_<a>_<b>.py`, `anim/build_s<n>.py`, base `key-<n>`, cast `k<n>-*`, dan still di `out/<slug>/key-<n>/`. Brief = `KEYING_BRIEF.md` + nomor section.
-
-Alur per shot:
-1. `python scripts/mccheck/mcq.py words <slug>/key-<n> <sid>`: kata-kata shot itu pada frame lokal shot.
-2. Key shot (frame lokal shot, cue lewat `L(sid, word)`, tidak pernah frame diketik tangan).
-3. `python projects/<slug>/anim/build_s<n>.py`.
-4. Gate: `mcq.py gate <slug>/key-<n> <sid> -v`. Setiap FAIL diperbaiki atau di-tag dengan alasan (`exit`, `airborne`, `wide`, ...). Kamera di dalam blok, kaki melayang, figur keluar zona aman = FAIL.
-5. Baru setelah gate bersih: still + contact board (zona aman magenta, garis caption 71.5 % cyan), lalu dibaca dan diperbaiki.
-6. **Maksimal 3 putaran still per shot**; setelah itu daftar yang masih terbuka, jangan diulang terus.
-
-Satu GPU dipakai bersama: render hanya shot yang berubah, satu perintah render sekaligus, scale 0.4. Setelah semua section selesai, orchestrator menjalankan `build_shots.py` → base `short`, gate seluruh short 0 FAIL.
-
-### R5 — Draft + review
-1. Draft 30 fps dengan GPU (`--gl=angle`) + VO.
-2. Satu review oleh agent baru (Opus) pada hook, tengah, payoff, dan "Draft-render checks": skor per kategori + daftar perbaikan per shot.
-3. Perbaikan dikerjakan pemilik section (atau pemilik Wave A kalau masalahnya di renderer), lalu merge ulang.
-4. Maksimal 2 putaran review, lalu laporkan ke user.
-
-### R6 — Suara
-1. Daftar SFX dulu (`audio/SFX_LIST.md`): sound Minecraft dan rekaman gratis (CC0) saja, **bukan SFX sintetis**. Tunjukkan ke user dan tunggu OK.
-2. Cue SFX dibangun dari frame direction (setiap hit/langkah/blok jatuh tepat di frame-nya). Musik di `audio/music/`.
-3. Mix -14 LUFS integrated, true peak ≤ -1 dBTP, musik di-duck di bawah suara. Stems: `vo`, `sfx`, `music`, `mix_no_music`, `mix`.
-
-### R7 — Final + paket
-1. Final **2K 60 fps**: key tetap di 30 fps, render 60 fps, scale 4/3 (1440×2560), `--gl=angle`.
-2. File di `out/<slug>/final/`, nama file = judul upload (aman untuk Windows), plus `stems/`.
-3. Caption green-screen: skill `captions` dengan `--fps 60` (selalu diserahkan).
-4. `packager-qa` untuk PUBLISH.md. Beri tahu agent itu bahwa ini jalur R: lewati cek `render.mp4` per shot dan cek 4050 frame; durasi = durasi VO terkunci.
+## S8 — Final + paket
+1. `node scripts/mcshort/render_final.mjs <slug> "<Judul upload>"` (cek dulu `--dry`), Bash `run_in_background`:
+   2K 60 fps per chunk, mux `stems/mix.wav`. File di `out/<slug>/final/` bernama judul upload, plus `stems/`.
+2. Caption green-screen: skill `captions` dengan `--fps 60`.
+3. `packager-qa` (Haiku): PUBLISH.md, captions.srt, QA.md.
+4. `token_report.py since <mulai short>` → STATE.md dan ke user.
+5. Gold loop: setelah user upload → `gold_check.py register <slug> <url> <tanggal> minecraft-story`. 7 hari kemudian:
+   statistik Shorts (vidIQ 5 kredit, atau CSV YouTube Studio gratis) → `gold_check.py ingest <file>`; GOLD → ≤ 3
+   baris `gold/LESSONS.md`, ANTI → 1 baris `gold/ANTI.md`.

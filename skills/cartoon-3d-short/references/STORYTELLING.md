@@ -71,7 +71,9 @@ description: Script structure, Formula B, and narrative rules for cartoon 3D sho
 
 ---
 
-## Thumbnail Storyboard (MANDATORY, before any 3D)
+## Thumbnail Storyboard (OPTIONAL, only when the user asks)
+User rule 2026-11-16: no thumbnail storyboard by default; after the director plan passes, go straight to the build.
+The section below is kept for the case where the user asks for one.
 Start from `out/director/<slug>/review.md` (see `references/DIRECTOR.md`): each shot there gives the phrase,
 the events anchored on its words (`@"word"`) and the camera moves. Copy, do not invent; a 🚧 action still needs a pose.
 Write `out/<name>/THUMBS.md`: one row per narration phrase:
@@ -91,8 +93,7 @@ Make contact sheet: `python scripts/contact_sheet.py`
 - Contrast: no two consecutive shots with same size/angle/brightness
 - Colour script: dominant colour per act here, not at the end
 
-**STOP** and send to user for approval. Only then build sets/characters.
-3D storyboard gate (8.5) checks build against approved thumbnails.
+If made: **STOP** and send to user for approval, then build sets/characters.
 
 ---
 

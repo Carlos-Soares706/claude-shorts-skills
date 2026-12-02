@@ -4,7 +4,7 @@ import fs from "node:fs";
 // each bundle copies public/ (~1.3 GB) into the temp dir; C: is full, so keep bundles on D:
 // Remotion bundles fill the temp folder (~1.3 GB each): set REMOTION_TMP to a folder on a big drive
 if (process.env.REMOTION_TMP) { fs.mkdirSync(process.env.REMOTION_TMP, { recursive: true }); process.env.TEMP = process.env.TMP = process.env.REMOTION_TMP; }
-import { bundle } from "@remotion/bundler";
+import { bundle } from "./lib/bundle.mjs"; // self-cleaning wrapper of @remotion/bundler
 import { renderStill, selectComposition } from "@remotion/renderer";
 import path from "node:path";
 const [prefix, frames, scale = "0.5"] = process.argv.slice(2);

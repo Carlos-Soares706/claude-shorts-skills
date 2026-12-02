@@ -11,7 +11,7 @@ The full knob table, court vs diorama, is in `references/PBR_LOOK.md` → "Own s
 
 | File | Owns (differences from court in bold) |
 |---|---|
-| `Court.tsx` | `camAt` shots, **`A_Y`/`BC_Y`/`BL_Y` high cameras**, marks, **`TRAMPLED` spots from the marks**, `rig`, `layersAt` dissolve, walk-in, acting, post chain (**lens before N8AO**, `cInf` 15-17, `maxCoC` 30, sat +0.4-0.6, contrast −0.02, bloom 0.8) |
+| `Court.tsx` | `camAt` shots, **`A_Y`/`BC_Y`/`BL_Y` high cameras**, marks, **`TRAMPLED` spots from the marks**, `rig`, `layersAt` dissolve, walk-in, acting, post chain (**`autoClear={false}`, N8AO before the lens**, `cInf` 15-17, `maxCoC` 30, sat +0.4-0.6, contrast −0.02, bloom 0.8) |
 | `world.ts` | IBL, **warm sun (1.0, 0.86, 0.68) × 3.5**, **warm front fill on the backlit preset**, masonry (**bevel 0.15**), arch, pavilion, grass (**`grassAt` honours `TRAMPLED`**), props |
 | `chars.ts` | `Card` with **`paperEdge`** (7-unit white margin plus a 1.6-unit cut edge) and **`castShadow`**, costume overlay, outfits |
 | `toon.ts`, `tex.ts`, `cardshade.ts`, `shade.ts`, `lensblur.ts` | same as court |

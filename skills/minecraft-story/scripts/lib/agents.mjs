@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..").replace(/\\/g, "/");
-/** penanda path di file sumber (agents/*.md dan dokumen); install.mjs menggantinya dengan lokasi skill yang sebenarnya */
+/** path yang tertulis di file sumber (agents/*.md dan dokumen) */
 export const DEFAULT_SKILL = "~/.claude/skills/minecraft-story";
 export const defaultAgentsDir = () => path.join(os.homedir(), ".claude", "agents");
 

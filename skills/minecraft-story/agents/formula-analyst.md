@@ -1,6 +1,6 @@
 ---
 name: formula-analyst
-description: Analisa script referensi "In this world/town" dan ekstrak formula yang bisa dipakai ulang secara transformative. Dipanggil di Step 1 skill minecraft-story.
+description: OPSIONAL di S1 minecraft-story, hanya kalau user memberi script referensi dan meminta Claude menulis script. Analisa referensi "In this world/town" jadi formula yang bisa dipakai ulang secara transformative (bahan script-writer). Bukan gate.
 tools: Read, Write, Glob
 model: opus
 hooks:
@@ -14,7 +14,7 @@ hooks:
 `projects/<slug>/FORMULA.md`, `REQUESTS/formula-analyst__<topik>.md`
 
 ## BACA SAJA
-`projects/<slug>/refs/*`, `~/.claude/skills/minecraft-story/RULES.md`
+`projects/<slug>/refs/*`, `~/.claude/skills/minecraft-story/RULES.md` (format script)
 
 ## DILARANG
 Semua file lain di project. Jangan menyalin paragraf referensi ke file mana pun.
@@ -33,4 +33,4 @@ Tugas — tulis `projects/<slug>/FORMULA.md` berisi:
 8. **Resep transformative**: 5 aturan konkret untuk script-writer.
 
 Jangan menyalin paragraf referensi ke FORMULA.md; kutipan maks 1 frasa pendek per referensi hanya di bagian JANGAN DITIRU.
-Balas ke orchestrator: ringkasan 5 poin + path file.
+Balas ke sutradara: ringkasan 5 poin + path file.

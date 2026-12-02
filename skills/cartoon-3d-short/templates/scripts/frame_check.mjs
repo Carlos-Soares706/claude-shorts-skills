@@ -3,7 +3,7 @@
 // the side / top of the frame (CUT) or stand near a side (EDGE). Crowd extras (folk*) are left out.
 import fs from "node:fs";
 if (process.env.REMOTION_TMP) { fs.mkdirSync(process.env.REMOTION_TMP, { recursive: true }); process.env.TEMP = process.env.TMP = process.env.REMOTION_TMP; }
-import { bundle } from "@remotion/bundler";
+import { bundle } from "./lib/bundle.mjs"; // self-cleaning wrapper of @remotion/bundler
 import { renderStill, selectComposition } from "@remotion/renderer";
 import path from "node:path";
 import os from "node:os";

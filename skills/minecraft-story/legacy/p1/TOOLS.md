@@ -101,7 +101,7 @@ Kamera default: **ReplayMod** (deterministik, bisa diubah tanpa rekam ulang). BB
 - **Effective / Particular / Wakes** → particle, kabut, air terjun, riak air.
 - **Sound Physics Remastered** → audio spasial (opsional).
 - Render: **ReplayMod render** (FFmpeg built-in) → `render.mp4`.
-- Post: **FFmpeg** (concat/trim) + **Remotion** (caption & overlay, project Remotion kamu) + skill `captions`.
+- Post: **FFmpeg** (concat/trim) + **Remotion** (caption & overlay, in the Remotion project) + skill `captions`.
 
 ---
 

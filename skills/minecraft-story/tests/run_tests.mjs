@@ -1,151 +1,108 @@
 #!/usr/bin/env node
-// Regresi pipeline: node ~/.claude/skills/minecraft-story/tests/run_tests.mjs
-// Menyalin tests/demo/projects/demo ke folder temp, lalu merusaknya satu per satu dan mengecek tiap cek menangkapnya.
+// Regresi skill minecraft-story (alur sutradara + storyboard, sejak 2026-12-01):
+//   node ~/.claude/skills/minecraft-story/tests/run_tests.mjs
+// Tes lama jalur P1 (compile_shots, check_ownership, shot.mjs, rcon) ada di legacy/p1/tests/.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DEMO = path.join(SKILL, "tests", "demo", "projects", "demo");
 const node = (args, input) => spawnSync(process.execPath, args, { encoding: "utf8", input });
 let pass = 0, failN = 0;
 const ok = (name, cond, out = "") => {
   if (cond) { pass++; console.log(`  ✓ ${name}`); }
-  else { failN++; console.log(`  ✗ ${name}\n${out.split("\n").map((l) => "      " + l).join("\n")}`); }
+  else { failN++; console.log(`  ✗ ${name}\n${String(out).split("\n").map((l) => "      " + l).join("\n")}`); }
 };
-
-function fresh() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcs-test-"));
-  const p = path.join(root, "projects", "demo");
-  fs.cpSync(DEMO, p, { recursive: true });
-  for (const f of fs.readdirSync(path.join(p, "shots"))) if (f.endsWith(".json")) fs.rmSync(path.join(p, "shots", f));
-  fs.rmSync(path.join(p, ".wave"), { recursive: true, force: true });
-  return p;
-}
-const J = (p, rel) => JSON.parse(fs.readFileSync(path.join(p, rel), "utf8"));
-const W = (p, rel, obj) => fs.writeFileSync(path.join(p, rel), typeof obj === "string" ? obj : JSON.stringify(obj, null, 2));
-const compile = (p, ...a) => { const r = node([path.join(SKILL, "scripts/compile_shots.mjs"), p, ...a]); return { code: r.status, out: r.stdout + r.stderr }; };
-const own = (p, ...a) => { const r = node([path.join(SKILL, "scripts/check_ownership.mjs"), p, ...a]); return { code: r.status, out: r.stdout + r.stderr }; };
-
-console.log("compile_shots");
-{
-  const p = fresh(); const r = compile(p);
-  ok("fixture bersih lolos", r.code === 0 && /total 4050\/4050/.test(r.out), r.out);
-  const s = J(p, "shots/s02.json");
-  ok("start_word 'door' memotong s02 di detik 3.0 (frame 90)", s.start_frame === 90 && s.frames === 96, JSON.stringify(s).slice(0, 200));
-  ok("key kamera t → frame", s.camera.keys[1].f === 96);
-  ok("output ditandai compiled + timing vo", s.compiled === true && s.timing === "vo");
-  const s1 = J(p, "shots/s01.json"), s3 = J(p, "shots/s03.json");
-  ok("anchor = tengah blok (off 0 → x.5, z.5)", JSON.stringify(s1.actors[0].at) === "[12.5,65,10.5]", JSON.stringify(s1.actors));
-  ok("pre memuat chunk set (forceload)", s3.pre[0] === "forceload add 512 0 528 16", s3.pre[0]);
-  ok("fakes_all berisi semua fake player project", JSON.stringify(s3.fakes_all) === '["Ruby"]', JSON.stringify(s3.fakes_all));
-  const k = s.camera.keys[0];
-  ok("key kamera punya yaw/pitch (kamera di -z melihat ke +z, sedikit menunduk)", k.yaw === 0 && k.pitch > 0 && k.pitch < 10, JSON.stringify(k));
-}
-{
-  const p = fresh(); const c = J(p, "shots/s01/camera.json"); c.keys[1].fov = 30; W(p, "shots/s01/camera.json", c); const r = compile(p);
-  ok("fov berubah di dalam shot → WARN", /WARN s01: camera\.keys: fov berubah/.test(r.out), r.out);
-}
-const mut = (name, fn, re, extra = []) => {
-  const p = fresh(); fn(p); const r = compile(p, ...extra);
-  ok(name, r.code === 1 && re.test(r.out), r.out);
-};
-mut("aktor berdiri di bunga → menembus blok", (p) => { const v = J(p, "shots/s01/visual.json"); v.actors[0].off = [-8, 0, 0]; W(p, "shots/s01/visual.json", v); }, /actor ruby: blok cornflower di kaki/);
-mut("aktor melayang", (p) => { const v = J(p, "shots/s01/visual.json"); v.actors[0].off = [0, 2, 0]; W(p, "shots/s01/visual.json", v); }, /tidak ada lantai/);
-mut("kamera di dalam pintu", (p) => { const c = J(p, "shots/s01/camera.json"); c.keys[0].pos = { anchor: "ruby_door", off: [0, 0, 0] }; W(p, "shots/s01/camera.json", c); }, /kamera key 0 di dalam blok oak_door/);
-mut("kamera di luar bbox", (p) => { const c = J(p, "shots/s02/camera.json"); c.keys[0].pos.off = [0, 0, -14]; W(p, "shots/s02/camera.json", c); }, /kamera key 0 .* di luar bbox/);
-mut("key di lapisan yang salah", (p) => { const v = J(p, "shots/s01/visual.json"); v.camera = {}; W(p, "shots/s01/visual.json", v); }, /visual\.json: key "camera" bukan milik lapisan ini/);
-mut("jarak set < 256", (p) => { const l = J(p, "LAYOUT.json"); l.sets.well.origin = [100, 64, 0]; W(p, "LAYOUT.json", l); }, /jarak set street ↔ well/);
-mut("subject di luar area aman Shorts", (p) => { const c = J(p, "shots/s03/camera.json"); c.keys.forEach((k) => (k.look.off = [2.5, -0.6, 0])); W(p, "shots/s03/camera.json", c); }, /di luar area aman Shorts/);
-mut("start_word tidak ada di beat", (p) => { const b = J(p, "shots/s02/base.json"); b.start_word = { word: "dragon", nth: 1 }; W(p, "shots/s02/base.json", b); }, /start_word "dragon"/);
-mut("lapisan hilang", (p) => fs.rmSync(path.join(p, "shots/s02/camera.json")), /camera\.json \(camera-director\)/);
-mut("anchor tidak dikenal", (p) => { const v = J(p, "shots/s03/visual.json"); v.actors[0].anchor = "ruby_mark"; W(p, "shots/s03/visual.json", v); }, /anchor "ruby_mark" tidak ada di set well/);
-mut("delta di luar bbox", (p) => { const w = J(p, "shots/s01/world.json"); w.delta = ["setblock 600 65 5 minecraft:stone"]; W(p, "shots/s01/world.json", w); }, /command di luar bbox set street/);
-mut("koordinat relatif (~) ditolak", (p) => { const w = J(p, "shots/s01/world.json"); w.delta = ["setblock ~ ~ ~ minecraft:stone"]; W(p, "shots/s01/world.json", w); }, /koordinat harus absolut/);
-{
-  const p = fresh(); fs.rmSync(path.join(p, "audio/TIMING.md")); const r = compile(p);
-  ok("tanpa TIMING.md → estimasi est_frames", /ESTIMASI/.test(r.out) && J(p, "shots/s01.json").timing === "estimate", r.out);
-}
-
-console.log("check_ownership");
-{
-  const p = fresh(); own(p, "--snapshot");
-  const c = J(p, "shots/s01/camera.json"); c.move = "static"; W(p, "shots/s01/camera.json", c);
-  fs.mkdirSync(path.join(p, "sets/street/build"), { recursive: true }); W(p, "sets/street/SPEC.md", "# street");
-  fs.mkdirSync(path.join(p, "REQUESTS")); W(p, "REQUESTS/set-builder__street.md", "anchor cam_front 1 blok ke kiri");
-  const r = own(p, "--verify");
-  ok("perubahan di wilayah sendiri → PASS", r.code === 0, r.out);
-}
-{
-  const p = fresh(); own(p, "--snapshot"); const l = J(p, "LAYOUT.json"); l.spacing = 300; W(p, "LAYOUT.json", l);
-  const r = own(p, "--verify"); ok("LAYOUT.json diubah → FAIL baca saja", r.code === 1 && /BACA SAJA/.test(r.out), r.out);
-}
-{
-  const p = fresh(); own(p, "--snapshot"); const w = J(p, "shots/s01/world.json"); w.set = "well"; W(p, "shots/s01/world.json", w);
-  const r = own(p, "--verify"); ok("world.json set salah → FAIL", r.code === 1 && /set-builder salah shot/.test(r.out), r.out);
-}
-{
-  const p = fresh(); own(p, "--snapshot"); W(p, "NOTES.md", "x");
-  const r = own(p, "--verify"); ok("file tanpa pemilik → FAIL", r.code === 1 && /NOTES\.md: bukan milik/.test(r.out), r.out);
-}
-{
-  const p = fresh(); own(p, "--snapshot"); fs.mkdirSync(path.join(p, "sets/castle")); W(p, "sets/castle/SPEC.md", "x");
-  const r = own(p, "--verify"); ok("folder set di luar LAYOUT → FAIL", r.code === 1 && /folder set "castle"/.test(r.out), r.out);
-}
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcs-test-"));
 
 console.log("guard_paths (hook)");
-const guard = (agent, input, bash) => node([path.join(SKILL, "scripts/guard_paths.mjs"), agent, ...(bash ? ["--bash"] : [])], JSON.stringify(input)).status;
-const fp = (rel) => ({ tool_name: "Write", tool_input: { file_path: `C:\\shorts\\projects\\demo\\${rel.replace(/\//g, "\\")}` } });
-ok("camera-director → camera.json boleh", guard("camera-director", fp("shots/s01/camera.json")) === 0);
-ok("camera-director → visual.json ditolak", guard("camera-director", fp("shots/s01/visual.json")) === 2);
-ok("visual-director → LOOK.md boleh", guard("visual-director", fp("LOOK.md")) === 0);
-ok("set-builder → LAYOUT.json ditolak", guard("set-builder", fp("LAYOUT.json")) === 2);
-ok("set-builder → sets/street/build/x.mcfunction boleh", guard("set-builder", fp("sets/street/build/x.mcfunction")) === 0);
-ok("set-builder → REQUESTS/set-builder__street.md boleh", guard("set-builder", fp("REQUESTS/set-builder__street.md")) === 0);
-ok("storyboard-director → shots/s01.json (hasil compile) ditolak", guard("storyboard-director", fp("shots/s01.json")) === 2);
-ok("tulis di luar projects/ ditolak", guard("visual-director", { tool_name: "Write", tool_input: { file_path: "C:\\tmp\\x.md" } }) === 2);
-ok("set-builder Bash rcon ditolak", guard("set-builder", { tool_name: "Bash", tool_input: { command: "node C:/x/scripts/mc/rcon.mjs --file a" } }, true) === 2);
-ok("set-builder Bash shot --run ditolak", guard("set-builder", { tool_name: "Bash", tool_input: { command: "node shot.mjs projects/demo/shots/s01.json --run --only prep" } }, true) === 2);
-ok("set-builder Bash generator boleh", guard("set-builder", { tool_name: "Bash", tool_input: { command: "node sets/street/street.mjs > sets/street/build/street.mcfunction" } }, true) === 0);
-
-console.log("shot.mjs");
+const guard = (agent, input) => node([path.join(SKILL, "scripts/guard_paths.mjs"), agent], JSON.stringify(input));
+const fp = (rel) => ({ tool_name: "Write", tool_input: { file_path: `E:\\animated-shorts\\projects\\demo\\${rel.replace(/\//g, "\\")}` } });
+const st = (agent, rel) => guard(agent, fp(rel)).status;
+ok("sound-designer → audio/SOUND_PLAN.md boleh", st("sound-designer", "audio/SOUND_PLAN.md") === 0);
+ok("sound-designer → audio/sfx_raw/door.wav boleh", st("sound-designer", "audio/sfx_raw/door.wav") === 0);
+ok("sound-designer → audio/music/bgm.wav boleh", st("sound-designer", "audio/music/bgm.wav") === 0);
+ok("sound-designer → audio/vo.wav ditolak", st("sound-designer", "audio/vo.wav") === 2);
 {
-  const p = fresh(); compile(p);
-  const r = node([path.join(SKILL, "scripts/mc/shot.mjs"), path.join(p, "shots/s03.json"), "--dry", "--no-log"]);
-  const lines = r.stdout.split("\n").filter((l) => l.startsWith("["));
-  const iU = lines.findIndex((l) => l === "[take] tick unfreeze"), iS = lines.findIndex((l) => l.startsWith("[take] script in crowd run wander("));
-  ok("take: unfreeze sebelum scarpet", iU >= 0 && iS > iU, r.stdout);
-  ok("script load ada di prep (section load)", lines.some((l) => l === "[load] script load crowd"));
-  ok("string scarpet pakai kutip tunggal", lines.some((l) => l.includes("wander('minecraft:villager', 3, [520.5, 65, 8.5], 5, 2)")), r.stdout);
-  ok("aktor dapat CustomName + Rotation", lines.some((l) => /summon minecraft:villager .*CustomName:'"kid1"',Rotation:\[-90f,0f\]/.test(l)), r.stdout);
-  ok("mob default NoAI (tidak jalan pergi saat unfreeze)", lines.some((l) => /summon minecraft:villager .*NoAI:1b,Silent:1b,Invulnerable:1b/.test(l)), r.stdout);
-  const iK = lines.findIndex((l) => l === "[actors] player Ruby kill"), iSm = lines.findIndex((l) => l.startsWith("[actors] summon"));
-  ok("fake player shot lain dikeluarkan sebelum summon", iK >= 0 && iSm > iK, r.stdout);
-  ok("pre: forceload lebih dulu, tick freeze terakhir", lines[0].startsWith("[pre] forceload add") && lines.filter((l) => l.startsWith("[pre]")).pop() === "[pre] tick freeze", r.stdout);
-  ok("catatan kamera memuat perintah /tp inspeksi", /inspeksi framing .*\/tp @s [\d. -]+/.test(r.stdout), r.stdout);
-  {
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "mcs-cfg-"));
-    fs.writeFileSync(path.join(cwd, ".rcon.json"), JSON.stringify({ tick_freeze: "tick freeze on", tick_unfreeze: "tick freeze off" }));
-    const o = spawnSync(process.execPath, [path.join(SKILL, "scripts/mc/shot.mjs"), path.join(p, "shots/s03.json"), "--dry", "--no-log"], { encoding: "utf8", cwd }).stdout;
-    ok(".rcon.json bisa mengganti command freeze/unfreeze", o.includes("[pre] tick freeze on") && o.includes("[take] tick freeze off"), o);
+  const r = guard("sound-designer", fp("audio/words.json"));
+  ok("sound-designer → audio/words.json ditolak + pesan BACA SAJA", r.status === 2 && /BACA SAJA setelah GATE STORYBOARD/.test(r.stderr), r.stderr);
+}
+ok("sound-designer → REQUESTS/sound-designer__x.md boleh", st("sound-designer", "REQUESTS/sound-designer__x.md") === 0);
+ok("script-writer → SCRIPT.md boleh", st("script-writer", "SCRIPT.md") === 0);
+ok("script-writer → SHOTLIST.md ditolak", st("script-writer", "SHOTLIST.md") === 2);
+ok("script-writer → STORYBOARD.md ditolak", st("script-writer", "STORYBOARD.md") === 2);
+ok("formula-analyst → FORMULA.md boleh", st("formula-analyst", "FORMULA.md") === 0);
+ok("formula-analyst → SCRIPT.md ditolak", st("formula-analyst", "SCRIPT.md") === 2);
+ok("packager-qa → PUBLISH.md boleh", st("packager-qa", "PUBLISH.md") === 0);
+ok("packager-qa → captions.srt boleh", st("packager-qa", "captions.srt") === 0);
+ok("packager-qa → anim/autokey.json ditolak", st("packager-qa", "anim/autokey.json") === 2);
+ok("tulis di luar projects/ ditolak", guard("sound-designer", { tool_name: "Write", tool_input: { file_path: "C:\\tmp\\x.md" } }).status === 2);
+ok("agent arsip (camera-director) tidak dikenal → ditolak", st("camera-director", "SCRIPT.md") === 2);
+ok("tool tanpa path → lolos", guard("sound-designer", { tool_name: "Write", tool_input: {} }).status === 0);
+ok("input bukan JSON → ditolak", node([path.join(SKILL, "scripts/guard_paths.mjs"), "sound-designer"], "{rusak").status === 2);
+
+console.log("ownership.json");
+{
+  const o = JSON.parse(fs.readFileSync(path.join(SKILL, "ownership.json"), "utf8"));
+  ok("agent ber-hook = formula-analyst, script-writer, sound-designer, packager-qa",
+    JSON.stringify(Object.keys(o.agents).sort()) === JSON.stringify(["formula-analyst", "packager-qa", "script-writer", "sound-designer"]), Object.keys(o.agents));
+  ok("tidak ada sisa P1 (wave / bash_forbidden / compile_shots)", !o.wave && !o.bash_forbidden && !o.compile_shots);
+  ok("readonly_after_storyboard memuat STORYBOARD.md dan audio/vo.wav", o.readonly_after_storyboard.includes("STORYBOARD.md") && o.readonly_after_storyboard.includes("audio/vo.wav"));
+}
+
+console.log("agents/");
+{
+  const LEGACY = ["storyboard-director", "set-builder", "visual-director", "camera-director", "continuity-checker", "originality-checker", "paper-reviewer"];
+  const files = fs.readdirSync(path.join(SKILL, "agents")).filter((f) => f.endsWith(".md"));
+  ok("6 agent aktif", JSON.stringify(files.map((f) => f.replace(/\.md$/, "")).sort()) ===
+    JSON.stringify(["formula-analyst", "mc-builder", "mc-keyer", "packager-qa", "script-writer", "sound-designer"]), files);
+  for (const f of files) {
+    const t = fs.readFileSync(path.join(SKILL, "agents", f), "utf8").split(String.fromCharCode(13)).join("");
+    const fm = t.match(/^---\n([\s\S]*?)\n---/);
+    ok(`${f}: frontmatter name/description/model`, fm && new RegExp(`^name: ${f.replace(/\.md$/, "")}$`, "m").test(fm[1]) && /^description: /m.test(fm[1]) && /^model: (opus|sonnet|haiku)$/m.test(fm[1]), fm?.[1]);
+    ok(`${f}: tidak menyebut agent arsip`, !LEGACY.some((n) => t.includes(n)));
   }
-  const raw = node([path.join(SKILL, "scripts/mc/shot.mjs"), path.join(p, "shots/s03/base.json"), "--dry", "--no-log"]);
-  ok("file bukan hasil compile ditolak", raw.status === 1 && /bukan hasil compile/.test(raw.stderr), raw.stderr);
+  const model = (n) => fs.readFileSync(path.join(SKILL, "agents", `${n}.md`), "utf8").match(/^model: (\w+)$/m)?.[1];
+  ok("model: builder/keyer/script-writer opus, sound-designer sonnet, packager-qa haiku",
+    model("mc-builder") === "opus" && model("mc-keyer") === "opus" && model("script-writer") === "opus" && model("sound-designer") === "sonnet" && model("packager-qa") === "haiku");
+  for (const n of LEGACY) ok(`legacy/agents/${n}.md diarsipkan`, fs.existsSync(path.join(SKILL, "legacy", "agents", `${n}.md`)));
 }
 
-console.log("rcon.mjs (deteksi balasan gagal)");
+console.log("dokumen skill");
 {
-  const { failureOf } = await import(pathToFileURL(path.join(SKILL, "scripts/mc/rcon.mjs")).href);
-  ok("'Unknown or incomplete command' = gagal", !!failureOf("Unknown or incomplete command, see below for error\ntick unfreeze<--[HERE]"));
-  ok("'That position is not loaded' = gagal", !!failureOf("That position is not loaded"));
-  ok("balasan scarpet 'actor not found' = gagal", !!failureOf(" = actor not found: ruby"));
-  ok("'Successfully filled' = berhasil", failureOf("Successfully filled 320 block(s)") === null);
-  ok("'No blocks were filled' = berhasil (build ulang)", failureOf("No blocks were filled") === null);
-  ok("'Too many blocks' (fill > 32768) = gagal", failureOf("Too many blocks in the specified area (maximum 32768, specified 33489)") !== null);
-  ok("'Summoned new Villager' = berhasil", failureOf("Summoned new Villager") === null);
+  const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");
+  const skill = read("SKILL.md"), rules = read("RULES.md"), cine = read("CINEMATOGRAPHY.md");
+  ok("SKILL.md tanpa 2:15 / 4050 / GATE 1", !/2:15|4050|GATE 1\b|GATE 2a|GATE 3\b/.test(skill));
+  ok("SKILL.md punya GATE STORYBOARD dan GATE DRAFT", /GATE STORYBOARD/.test(skill) && /GATE DRAFT/.test(skill));
+  ok("RULES.md tanpa jendela kata 347–368", !/347|368 kata|368 words/.test(rules));
+  ok("HARD LIMITS ditulis sekali", (rules.match(/^#+ .*HARD LIMITS/gm) ?? []).length === 1 && !/^#+ .*HARD LIMITS/m.test(skill));
+  ok("CINEMATOGRAPHY.md ≤ 60 baris + kalimat penutup", cine.trimEnd().split("\n").length <= 60 && /boleh dilanggar kalau beat-nya menuntut/.test(cine));
+  for (const f of ["P1.md", "PIPELINE.md", "TOOLS.md"]) ok(`${f} pindah ke legacy/p1/`, !fs.existsSync(path.join(SKILL, f)) && fs.existsSync(path.join(SKILL, "legacy", "p1", f)));
 }
 
+console.log("word_count (info)");
+{
+  const s = path.join(tmp, "SCRIPT.md");
+  fs.writeFileSync(s, "# T\n\n## VOICEOVER\nB01 | In this world, babies hatch from eggs.\nB02 | Nobody asks why.\n\n## TRANSLATION (ID)\nx\n");
+  const r = node([path.join(SKILL, "scripts/word_count.mjs"), s]);
+  ok("script pendek tetap exit 0 (tidak ada target kata)", r.status === 0 && /kata\s*: 10/.test(r.stdout), r.stdout + r.stderr);
+  ok("file tidak ada → exit 1", node([path.join(SKILL, "scripts/word_count.mjs"), path.join(tmp, "nope.md")]).status === 1);
+}
+
+console.log("check_skin / overlap_check");
+{
+  const skins = path.join(tmp, "skins"); fs.mkdirSync(skins);
+  fs.writeFileSync(path.join(skins, "bad.png"), "bukan png");
+  const r = node([path.join(SKILL, "scripts/check_skin.mjs"), skins]);
+  ok("check_skin jalan dan menolak file bukan PNG", r.status !== 0 && /bukan PNG/.test(r.stdout + r.stderr), r.stdout + r.stderr);
+  const refs = path.join(tmp, "refs"); fs.mkdirSync(refs);
+  fs.writeFileSync(path.join(refs, "ref.md"), "In this town, people float when they sleep and nobody knows why.");
+  const o = node([path.join(SKILL, "scripts/overlap_check.mjs"), path.join(tmp, "SCRIPT.md"), refs]);
+  ok("overlap_check jalan tanpa error", !/Error|at file:/.test(o.stderr), o.stdout + o.stderr);
+}
+
+fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${pass} lolos, ${failN} gagal`);
 process.exit(failN ? 1 : 0);

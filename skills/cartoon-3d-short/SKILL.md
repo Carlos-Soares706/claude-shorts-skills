@@ -30,7 +30,8 @@ The style reference is a channel studied privately. **Never upload, publish or s
 1. `references/lessons-summary.md` — the silent failures and one-line commands that cost a whole render.
 2. `gold/LESSONS.md` (≤ 60 lines) and `gold/ref_cards/<style>.json` (today: `ink-painted.json`).
    Start from the gold parameters, never from zero.
-`references/lessons.md` (full log, newest at the bottom, wins over this file) is on demand: open it only when
+`references/lessons.md` (full log, newest at the bottom) is on demand. When a lesson there disagrees with this file,
+the lesson is new: move it into the file that owns that rule, then follow it. It is on demand: open it only when
 the summary does not cover a problem.
 
 ## Modular references (read only the file for the task)
@@ -72,7 +73,8 @@ the summary does not cover a problem.
 1. Topic and facts (one surprising true story with a physical cause and effect). Every claim gets a row in `sources.md`
    (link the user can open); the user checks sources before the voice (`references/STORYTELLING.md`).
 2. Read first (above).
-3. Script: `SCRIPT.md` + `words.json`, then the director plan, then the thumbnail storyboard (MANDATORY before any 3D).
+3. Script: `SCRIPT.md` + `words.json`, then the director plan, then straight to the build (no thumbnail storyboard:
+   user rule 2026-11-16; the director plan's `review.md` is the per-word picture plan).
    Director plan: `npm run director -- plan stories/<slug>/SCRIPT.md --lean`; this session writes the draft it asks
    for, reruns until exit 0, and reads `out/director/<slug>/review.md`. The loop is in `references/DIRECTOR.md`.
 4. Shot plan in `story.ts` (copy the right template to `src/videos/<name>/`, register the composition in `src/Root.tsx`).
@@ -92,11 +94,14 @@ the summary does not cover a problem.
     Then the green-screen captions clip (skill `captions`): 10 s test to the user first, full length after OK. Never skip it.
 
 Mode branch: `World: minecraft` in the script preamble -> voxel pipeline (`src/minecraft`, `mc-*` commands,
-safe-zone check; `frame_check` does not see mobs): `bible/modes/minecraft.md`. Otherwise pick a template above.
+safe-zone check; `frame_check` does not see mobs; keying uses `scripts/mccheck` (mcq + gate), see "Keying toolkit"): `bible/modes/minecraft.md`. Otherwise pick a template above.
 
 ## Learn from the best videos
 - **After SHIP:** save to `gold/videos/<slug>/` (beat sheet, agent scores, key params).
-- **7 days after upload:** pull performance. A video is **gold** if it is in the channel's top 20 %
+- **When the user says it is uploaded:** `python scripts/gold/gold_check.py register <slug> <video url> <date> cartoon-3d-short`.
+- **7 days after upload** (`gold_check.py due` at the start of every new video lists what is due): pull the channel's
+  Shorts table (vidIQ channel_analytics, 5 credits, or a free Studio CSV export) and run `gold_check.py ingest <file>`
+  (writes `gold/videos/<slug>/perf.json`). A video is **gold** if it is in the channel's top 20 %
   OR its average art score is ≥ 9. Write at most 3 new lines to `gold/LESSONS.md` in the form
   `- [aspect] rule -> proof (slug, frame, metric)`. Keep it ≤ 60 lines. A poor performer gets one line in `gold/ANTI.md`.
 

@@ -2,7 +2,7 @@
 // Renders test stills of the Court sandbox (src/sandboxes/court) with Chrome + ANGLE, like the other render scripts.
 import fs from "node:fs";
 import path from "node:path";
-import { bundle } from "@remotion/bundler";
+import { bundle } from "./lib/bundle.mjs"; // self-cleaning wrapper of @remotion/bundler
 import { renderStill, selectComposition } from "@remotion/renderer";
 const [out = "out/court/round1", scale = "0.5", frames = "9,62,82,105", props = "{}"] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });

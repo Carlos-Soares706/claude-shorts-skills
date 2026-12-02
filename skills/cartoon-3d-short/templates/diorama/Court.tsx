@@ -100,13 +100,16 @@ const Inner: React.FC<{ kit: Kit; shot: 0 | 1 }> = ({ kit, shot }) => {
   const post = useMemo(() => {
     const list: [boolean, object][] = [[on.bloom, fx.bloom], [true, fx.tone], [on.grade, fx.sat], [on.grade, fx.con], [on.grade, fx.vig]];
     return (
-      <EffectComposer multisampling={4}>
+      // autoClear OFF: the RenderPass clears the frame itself. With it on, every EffectPass that writes into the buffer
+      // that owns the depth texture also wipes that depth: N8AO after the two lens passes saw an empty scene (AO was
+      // 0.0 % of pixels in every render until 2026-11-25), and with N8AO first the lens read wiped depth and blurred
+      // in-focus cards. With depth intact, N8AO goes FIRST so the lens blurs the AO with the picture (AO after the lens
+      // drew sharp contact shadows over the blurred background).
+      <EffectComposer multisampling={4} autoClear={false}>
         <>
-          {/* lens first: with N8AO ahead of it the lens read the alpha-tested cards at background depth and blurred
-              in-focus characters (hidden at court's cInf 3.5, obvious at the diorama's 12-15) */}
+          {on.ao && <N8AO aoRadius={0.9} distanceFalloff={0.6} intensity={2.2} aoSamples={16} denoiseSamples={8} denoiseRadius={8} halfRes={false} />}
           {on.lens && <primitive object={fx.lens.pre} dispose={null} />}
           {on.lens && <primitive object={fx.lens.main} dispose={null} />}
-          {on.ao && <N8AO aoRadius={0.9} distanceFalloff={0.6} intensity={2.2} aoSamples={16} denoiseSamples={8} denoiseRadius={8} halfRes={false} />}
           {list.filter(([u]) => u).map(([, o], i) => <primitive key={i} object={o} dispose={null} />)}
         </>
       </EffectComposer>

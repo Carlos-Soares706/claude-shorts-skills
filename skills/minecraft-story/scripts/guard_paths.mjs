@@ -4,7 +4,7 @@
 //   node ~/.claude/skills/minecraft-story/scripts/guard_paths.mjs <agent>          (matcher Write|Edit|MultiEdit|NotebookEdit)
 //   node ~/.claude/skills/minecraft-story/scripts/guard_paths.mjs <agent> --bash   (matcher Bash)
 // Input hook = JSON di stdin ({tool_name, tool_input, ...}). Exit 0 = boleh, exit 2 = ditolak (stderr dikirim ke agent).
-// Tes manual: echo {"tool_name":"Write","tool_input":{"file_path":"E:/x/projects/demo/shots/s01/camera.json"}} | node guard_paths.mjs camera-director
+// Tes manual: echo {"tool_name":"Write","tool_input":{"file_path":"E:/x/projects/demo/audio/SOUND_PLAN.md"}} | node guard_paths.mjs sound-designer
 import { OWNERSHIP, ownGlobs, matchAny, splitProject } from "./lib/ownership.mjs";
 
 const agent = process.argv[2];
@@ -24,7 +24,7 @@ process.stdin.on("end", () => {
     const cmd = String(ti.command ?? "");
     for (const pat of OWNERSHIP.bash_forbidden?.[agent] ?? []) {
       if (new RegExp(pat, "i").test(cmd)) {
-        deny(`${agent} tidak boleh mengirim command ke server (pola /${pat}/). Selama Wave Produksi semua agent hanya menghasilkan file; orchestrator yang menjalankan RCON di Step 8.`);
+        deny(`${agent} tidak boleh menjalankan perintah ini (pola /${pat}/ di ownership.json bash_forbidden).`);
       }
     }
     process.exit(0);
@@ -38,7 +38,7 @@ process.stdin.on("end", () => {
   const own = ownGlobs(agent);
   if (matchAny(sp.rel, own)) process.exit(0);
 
-  const ro = matchAny(sp.rel, OWNERSHIP.readonly_after_gate5) ? " File ini BACA SAJA setelah GATE 5." : "";
+  const ro = matchAny(sp.rel, OWNERSHIP.readonly_after_storyboard ?? []) ? " File ini BACA SAJA setelah GATE STORYBOARD." : "";
   deny(
     `${agent} tidak memiliki ${sp.rel}.${ro}\n` +
       `MILIKKU: ${own.join(", ") || "(tidak ada)"}\n` +

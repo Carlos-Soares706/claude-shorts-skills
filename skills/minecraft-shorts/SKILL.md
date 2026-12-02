@@ -13,6 +13,7 @@ Two formulas. Pick by what the user asks for. If unsure, offer one idea of each.
 | **Ladder** (Formula C "How you built X") | a known build that can be shown growing in 4-6 stages | `references/formula-ladder.md` |
 
 Reference analysis (the trident short + its creator's own breakdown + channel hits): `references/ANALYSIS.md`.
+Ladder variant **"How to stop X" defense cascade** (Aquish volcano, 11.7M; beat map + 36-shot list): `references/REF-stop-a-volcano.md`.
 
 ## How they differ
 - What-if is **high-variance**: the same channel ranges from 559 to 16.9M views. A hit needs an answer nobody
@@ -46,10 +47,20 @@ Length 30-60 s (longer is fine if the ladder needs it).
 - Each language gets its own title (EN title + ID title written together).
 - If a joke only works in one language, find an equal one for the other (same beat length), don't translate it word for word.
 
+## Gold loop (learn from the channel)
+Before a new idea: `python scripts/gold/gold_check.py due` (repo animated-shorts) and read `gold/LESSONS.md` + `gold/ANTI.md`.
+When the user says a short is uploaded: `gold_check.py register <slug> <url> <date> minecraft-shorts`; 7 days later
+`gold_check.py ingest <channel Shorts table>` (vidIQ channel_analytics or a free Studio CSV export). GOLD → ≤ 3 lines in
+LESSONS.md, ANTI → 1 line in ANTI.md.
+
 ## Shared rules (both formulas)
+- **Voice (user decision 2026-12-01):** every script (EN + ID) passes `~/.claude/skills/minecraft-story/VOICE.md`: delivery may be borrowed from reference channels (connectors, Q&A, casual asides), topic/premise/payoff/punchlines stay ours; max one of each AI trick; ID written fresh in casual spoken Indonesian, not translated.
 - **Test in-game before the script is final.** Note edition + version. Never script a result you haven't seen.
 - Novelty check: search YouTube (`python -m yt_dlp --flat-playlist --print "%(view_count)s | %(title)s"
-  "ytsearch8:minecraft <idea>"`) and drop ideas already done with big views.
+  "ytsearch8:minecraft <idea>"`) and report what exists. A topic already done is allowed only with our own angle,
+  twist and payoff (VOICE.md §1); the same premise with the same twist/payoff is dropped.
+- Anti-template: read `~/.claude/skills/minecraft-story/SERIES_LOG.md`; situation + outcome and the hook/closing
+  sentence frame must differ from the last 3 shorts of the same format; append a row at script lock (VOICE.md §2b).
 - Every line's picture lands on its word; intro cuts < 1 s; Replay Mod camera paths; two identical skins when two players are needed.
 - Narration flows with no pauses (the user records the VO by hand).
 - Edit notes only if asked: recorded SFX only, one intrigue music bed (license checked), final named by the title.

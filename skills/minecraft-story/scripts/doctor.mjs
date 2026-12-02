@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Cek instalasi sebelum mulai project / sebelum Wave Produksi. Exit 1 kalau ada FAIL.
-//   node <skill>/scripts/doctor.mjs            cek lokal (Node, ffmpeg, agent terpasang, hook kepemilikan)
-//   node <skill>/scripts/doctor.mjs --rcon     + tes koneksi server (hanya `list` dan `script run 1+1`)
+// Cek instalasi sebelum mulai project. Exit 1 kalau ada FAIL.
+//   node <skill>/scripts/doctor.mjs            cek lokal (Node, ffmpeg, agent terpasang, hook kepemilikan, engine repo)
 //   node <skill>/scripts/doctor.mjs --agents-dir <folder>
 // Yang paling penting: hook kepemilikan. Kalau path guard_paths.mjs di agent salah, hook keluar dengan kode 1
 // (bukan 2) dan Claude Code TIDAK memblokir apa pun — kunci terbuka tanpa peringatan. Cek ini menangkapnya.
@@ -24,7 +23,7 @@ const major = +process.versions.node.split(".")[0];
 major >= 18 ? ok(`Node ${process.versions.node}`) : fail(`Node ${process.versions.node} — butuh 18+`);
 for (const bin of ["ffmpeg", "ffprobe"]) {
   const r = spawnSync(bin, ["-version"], { encoding: "utf8" });
-  r.status === 0 ? ok(`${bin} ada di PATH`) : fail(`${bin} tidak ada di PATH (dipakai word_count --audio dan assemble.mjs)`);
+  r.status === 0 ? ok(`${bin} ada di PATH`) : fail(`${bin} tidak ada di PATH (dipakai word_count --audio, render, mix)`);
 }
 path.basename(SKILL_DIR) === "minecraft-story" ? ok(`folder skill: ${SKILL_DIR}`) : warn(`folder skill bernama "${path.basename(SKILL_DIR)}", bukan "minecraft-story" — /minecraft-story mungkin tidak dikenali`);
 
@@ -40,40 +39,22 @@ for (const a of sourceAgents()) {
     if (!fs.existsSync(h.file)) { fail(`${a.name}: hook menunjuk file yang tidak ada: ${h.file} — kunci kepemilikan TIDAK aktif → jalankan install.mjs`); bad = true; continue; }
     if (!same(h.file, path.join(SKILL_DIR, "scripts/guard_paths.mjs"))) { warn(`${a.name}: hook memakai skill lain: ${h.file}`); }
     // hook harus benar-benar menolak (exit 2) tulisan di luar wilayah
-    const bash = / --bash\s*$/.test(h.cmd);
-    const input = bash
-      ? { tool_name: "Bash", tool_input: { command: "node rcon.mjs --check" } }
-      : { tool_name: "Write", tool_input: { file_path: path.join(SKILL_DIR, "_doctor_di_luar_projects.md") } };
-    const r = spawnSync(process.execPath, [h.file, agent, ...(bash ? ["--bash"] : [])], { encoding: "utf8", input: JSON.stringify(input) });
-    if (r.status !== 2) { fail(`${a.name}: hook ${bash ? "Bash" : "Write"} tidak menolak (exit ${r.status}, seharusnya 2)`); bad = true; }
+    const input = { tool_name: "Write", tool_input: { file_path: path.join(SKILL_DIR, "_doctor_di_luar_projects.md") } };
+    const r = spawnSync(process.execPath, [h.file, agent], { encoding: "utf8", input: JSON.stringify(input) });
+    if (r.status !== 2) { fail(`${a.name}: hook Write tidak menolak (exit ${r.status}, seharusnya 2)`); bad = true; }
   }
   if (bad) continue;
   if (text !== renderAgent(a.src)) warn(`${a.name}: beda dari agents/${a.name} di skill → jalankan install.mjs lagi`);
-  else ok(`${a.name}${hookPaths(text).length ? " (hook aktif)" : " (tanpa hook, hanya baca)"}`);
+  else ok(`${a.name}${hookPaths(text).length ? " (hook aktif)" : " (tanpa hook)"}`);
 }
+const LEGACY = ["storyboard-director", "set-builder", "visual-director", "camera-director", "continuity-checker", "originality-checker", "paper-reviewer"];
+for (const n of LEGACY) if (fs.existsSync(path.join(agentsDir, `${n}.md`)))
+  warn(`${n}.md masih terpasang padahal sudah diarsipkan (legacy/agents/) — pindahkan ke ~/.claude/skill-backups/`);
 
-console.log("Project (folder kerja sekarang)");
-const rc = path.resolve(".rcon.json");
-let cfg = null;
-if (!fs.existsSync(rc)) warn(`.rcon.json tidak ada di ${process.cwd()} — jalankan dari root repo (tempat projects/)`);
-else {
-  try { cfg = JSON.parse(fs.readFileSync(rc, "utf8")); ok(".rcon.json terbaca"); } catch (e) { fail(`.rcon.json rusak: ${e.message}`); }
-  if (cfg && !(cfg.tick_freeze && cfg.tick_unfreeze))
-    warn('.rcon.json belum punya "tick_freeze"/"tick_unfreeze". Di Carpet 1.20.1 `tick freeze` adalah TOGGLE: cek `/tick freeze status` di server, lalu isi mis. "tick_freeze": "tick freeze on", "tick_unfreeze": "tick freeze off"');
-}
-fs.existsSync(path.resolve("projects")) ? ok("folder projects/ ada") : warn("folder projects/ belum ada di sini");
-
-if (argv.includes("--rcon")) {
-  console.log("Server (RCON)");
-  const { Rcon, resolveConfig, failureOf } = await import("./mc/rcon.mjs");
-  const r = new Rcon(resolveConfig({}));
-  try {
-    await r.connect();
-    ok(`terhubung: ${(await r.send("list")).trim()}`);
-    const s = await r.send("script run 1+1");
-    failureOf(s) ? fail(`scarpet tidak menjawab (Carpet terpasang di server?): ${failureOf(s)}`) : ok(`scarpet aktif: ${s.trim()}`);
-  } catch (e) { fail(`RCON: ${e.message}`); } finally { r.close(); }
-}
+console.log("Engine (folder kerja sekarang = root repo)");
+fs.existsSync(path.resolve("projects")) ? ok("folder projects/ ada") : warn("folder projects/ belum ada di sini — jalankan dari root repo");
+for (const f of ["scripts/mcshort/autokey.py", "scripts/mcshort/keys.py", "scripts/mcshort/check_shotlist.py", "scripts/mccheck/gate.py"])
+  fs.existsSync(path.resolve(f)) ? ok(f) : warn(`${f} tidak ada di sini (engine repo, SKILL.md R0)`);
 
 console.log(`\n${fails} FAIL, ${warns} WARN`);
 process.exit(fails ? 1 : 0);

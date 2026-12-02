@@ -210,3 +210,17 @@ Motion is referenced by name, never invented. The library is in `presets/` in th
   environment is minecraft. Painted stories never load the manifest.
 - Tests: `src/director/test/minecraft.test.ts` (validator), `minecraft-compile.test.ts` (compiler, uvs, rotation,
   geometry) and `minecraft-mobs.test.ts` (box UVs, winding, mirror, model bounds, skins, props, mob checks) and `minecraft-director.test.ts` (extraction opt-in, theme/sky guesses, framing, plan end to end with draft-path feedback; needs the real manifest), using a small manifest slice with model elements in `__fixtures__/minecraft/manifest.json`.
+
+## Keying toolkit (scripts/mccheck, 2026-11-25)
+Keying (direction.json by hand or by agents) uses `scripts/mccheck` in the repo. Usage is in
+`scripts/mccheck/README.md`, and the gate rules and tags are in `scripts/mccheck/check/README.md`.
+- **Ask, don't read.** Keying agents use `python scripts/mccheck/mcq.py` (words, shot, at, set, ground, probe, keys, acts)
+  instead of grep/cat of `src/minecraft` or dumps of plan/direction/world JSON.
+- **Gate before stills.** After each edit, run `mcq.py gate <base> <sids>`. Fix or tag every FAIL (`exit`, `airborne`,
+  `backstep`, `block_ecu`, `wide`, `ignore`) before rendering a still. Stills are contact boards, at most 3 passes
+  per shot.
+- **Small agents, short briefs.** About 10 shots per keying agent. The brief holds only: base, shot ids, the
+  words (from `mcq words`), the story intent per shot, house rules by name (safe zone, no clipping, lively,
+  eye level). At about 100k context the agent writes `notes/<range>.md` (done, open FAILs, decisions), and a fresh
+  agent continues from it.
+- After changing the gate, run `scripts/mccheck/check/plant_test.py` (it must print ALL PLANTED CASES BEHAVE).

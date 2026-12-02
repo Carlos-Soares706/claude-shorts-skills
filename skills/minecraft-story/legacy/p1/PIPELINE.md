@@ -264,7 +264,7 @@ Semua gamerule ini otomatis masuk `pre` lewat compile. Seed world dicatat di `MO
 | WS | 5 | 3.6 | 5.4 | 9.3 |
 | EWS | 15+ | 10.7+ | 16+ | 28+ |
 
-Kamera eye level (y mata aktor ±0.3) kecuali cerita butuh lain. Sumbu 180° dijaga dalam satu scene. Semua gerak harus punya alasan cerita.
+Kamera bebas (freecam): tinggi dan sudut dipilih per beat. Sumbu 180° dijaga dalam satu scene. Semua gerak harus punya alasan cerita.
 
 ## 8. Render & assembly
 

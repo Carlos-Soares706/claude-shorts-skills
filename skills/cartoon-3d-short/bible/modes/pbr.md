@@ -84,8 +84,11 @@ Use rail (ink lines, painted albedo) for the flatter storybook look.
 - **Bare sky through openings** after removing a card: put a backdrop behind it.
 - **Shot B too far** (camera z 7.2): characters get tiny and the grass dominates. Keep the two-shot at about 6 m with the camera at 1.5 m.
 - **Foreground covers action.** A `crouch` is mostly hidden by grass, so show legs in a wider or higher shot when the pose matters.
-- **Lens blur after N8AO blurs in-focus cards.** With N8AO ahead of the lens, the lens reads alpha-tested cards at background depth.
-  - Put the lens passes BEFORE N8AO in the composer (fixed in the template 2026-11-11).
+- **`<EffectComposer autoClear={false}>`, N8AO FIRST, then the lens.** With the default autoClear every EffectPass that writes into the buffer owning the depth texture wipes that depth.
+  - N8AO after the two lens passes then saw an empty scene: AO was 0.0 % of pixels in every court/diorama/aircon render until 2026-11-25.
+  - N8AO before the lens made the lens read wiped depth and blur in-focus cards (the 2026-11-11 "lens before N8AO" rule was this same bug).
+  - With autoClear off, N8AO goes first so the lens blurs the AO with the picture; AO after the lens draws sharp contact shadows over the blurred background.
+  - Check: render a still with `{"post":{"ao":false}}` and diff it against the default. Near 0 % changed pixels means AO is dead.
   - It only softens at `cInf` 3.5, but is obvious at 12+.
   - Debug a blurred subject with `{"post":{"ao":false}}` before touching focus maths.
 - **TS "used before declaration"**: module-level `const` helpers must sit above the tables that call them.

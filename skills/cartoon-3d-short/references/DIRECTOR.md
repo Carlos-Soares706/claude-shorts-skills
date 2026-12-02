@@ -10,7 +10,7 @@ Minecraft sets (`World: minecraft`) and motion presets (`shots[].presets`) are i
 Run it in the **main session** (it is a director decision, not a review; no agent, no subagent).
 
 ## When
-- After `SCRIPT.md` is approved, before the thumbnail storyboard.
+- After `SCRIPT.md` is approved, before the build.
 - Again after the voice is recorded: without `stories/<slug>/voice/words.json` every row is timed by WPM, and
   the anchors move once real word times exist.
 - Again after any script edit. The draft carries the script's sha256, so an old draft is refused
@@ -41,7 +41,7 @@ Exit codes: 0 = no errors, 1 = errors or pending, 2 = usage or unreadable input.
 ## What the outputs feed
 | Output | Used by |
 |--------|---------|
-| `review.md` shots (one line per move, `@"word"`) | `THUMBS.md` rows: "viewer must see ___ exactly on ___" (STORYTELLING.md) |
+| `review.md` shots (one line per move, `@"word"`) | the per-word picture plan for the build (and `THUMBS.md` only if the user asks for a storyboard) |
 | `animation-plan.json` takes + camera moves | the `PLAN` takes and camera rails in `story.ts`, written by hand |
 | `gap-report.json` (🚧 actions) | the pose and clip backlog for step 6 (Characters) |
 | `constraints.json` "manual" rows | the sound-off review checklist |
