@@ -18,13 +18,25 @@ Four [Claude Code](https://claude.com/claude-code) skills for making vertical sh
 
 Every frame is rendered on a home PC with three.js inside Remotion; no AI video generator, no stock footage.
 
+### Most viewed
+
+| Views | Short | Channel |
+|---:|---|---|
+| **1.8M** | [Upgrade Rumah Minecraft Sampai Kebablasan](https://www.youtube.com/shorts/ZavYvrUcA8Q) | iFanz (Indonesian) |
+| **1.1M** | [JATUH 1000 Block di minecraft TANPA WATER BUCKET](https://www.youtube.com/shorts/XpcNSQ6TjC8) | iFanz (Indonesian) |
+| **708K** | [Bagaimana Kamu Menemukan Mob Farm di Minecraft](https://www.youtube.com/shorts/8Be9LLauxv8) | iFanz (Indonesian) |
+| **298K** | [In This Town, Babies Are Mined, Not Born](https://www.youtube.com/shorts/eViAtHJ07Bk) | RubyBlocked (English) |
+| **145K** | [Cara Menghentikan Petir di minecraft](https://www.youtube.com/shorts/d7sj_vHCgCc) | iFanz (Indonesian) |
+
+<sub>YouTube view counts on 3 December 2026.</sub>
+
 ### More videos made with these skills
 
 | Channel | Videos |
 |---|---|
 | [UntoldAnimation](https://www.youtube.com/@UntoldAnimationYT) (English, `cartoon-3d-short`) | [Why Perfect Escape Tunnels Collapse](https://www.youtube.com/shorts/WZYyPAWdEp4) · [The Ships That Climbed a Hill](https://www.youtube.com/shorts/Gdv81sMPrAI) · [The Plumber Who Held the Door for the Mona Lisa Thief](https://www.youtube.com/shorts/pZ3_YFUlHmw) · [Stopped by Thin Air](https://www.youtube.com/shorts/dZ-4eEUPRvQ) · [The Thief Who Died On Time](https://www.youtube.com/shorts/RD29XwYLITE) · [The Thief Who Cried Wolf](https://www.youtube.com/shorts/xkngcssRhjw) |
-| [RubyBlocked](https://www.youtube.com/@RubyBlocked) (English, Minecraft) | [In This Town, Forgotten Blocks Vanish](https://www.youtube.com/shorts/eRC9rXeqTPQ) (`minecraft-story`) · [How You Invented the Cobblestone Generator](https://www.youtube.com/shorts/pE9Wfs5ZrcA) · [How You Invented the Mob Farm](https://www.youtube.com/shorts/CXSxaww4vPU) |
-| [iFanz](https://www.youtube.com/@iFanzYT) (Indonesian, Minecraft) | [Upgrade Rumah Minecraft Sampai Kebablasan](https://www.youtube.com/shorts/ZavYvrUcA8Q) |
+| [RubyBlocked](https://www.youtube.com/@RubyBlocked) (English, Minecraft) | [In This Town, Babies Are Mined, Not Born](https://www.youtube.com/shorts/eViAtHJ07Bk) · [In This Town, Forgotten Blocks Vanish](https://www.youtube.com/shorts/eRC9rXeqTPQ) (`minecraft-story`) · [How You Invented the Cobblestone Generator](https://www.youtube.com/shorts/pE9Wfs5ZrcA) · [How You Invented the Mob Farm](https://www.youtube.com/shorts/CXSxaww4vPU) |
+| [iFanz](https://www.youtube.com/@iFanzYT) (Indonesian, Minecraft) | [Upgrade Rumah Minecraft Sampai Kebablasan](https://www.youtube.com/shorts/ZavYvrUcA8Q) · [JATUH 1000 Block di minecraft TANPA WATER BUCKET](https://www.youtube.com/shorts/XpcNSQ6TjC8) · [Bagaimana Kamu Menemukan Mob Farm di Minecraft](https://www.youtube.com/shorts/8Be9LLauxv8) · [Cara Menghentikan Petir di minecraft](https://www.youtube.com/shorts/d7sj_vHCgCc) |
 
 ## The skills
 
