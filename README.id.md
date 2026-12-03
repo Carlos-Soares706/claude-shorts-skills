@@ -13,7 +13,45 @@ Empat *skill* [Claude Code](https://claude.com/claude-code) untuk bikin video pe
 
 Repo ini juga berisi [**engine Minecraft**](engines/minecraft) yang dipakai video-video Minecraft itu (renderer three.js di Remotion). Engine-nya **tanpa tekstur Minecraft**: kamu ekstrak sendiri dari Minecraft Java milikmu (`python -I tools/mc_extract.py --jar <file .jar>`), dan teksturnya tetap di PC-mu. Cara pakainya ada di [README engine](engines/minecraft/README.md).
 
-Bukan AI video generator: gambarnya di-*render* dengan three.js di dalam [Remotion](https://www.remotion.dev/). Contoh hasilnya ada di [README bahasa Inggris](README.md#made-with-these-skills).
+Bukan AI video generator: gambarnya di-*render* dengan three.js di dalam [Remotion](https://www.remotion.dev/).
+
+## Video yang dibuat dengan skill ini
+
+<p align="center">
+  <a href="https://www.youtube.com/shorts/SyGejh7OGvc"><img src="docs/demo/cut-the-rope.gif" width="190" alt="Cut the Rope"></a>
+  <a href="https://www.youtube.com/shorts/-dr5RuXq-is"><img src="docs/demo/invented-electricity.gif" width="190" alt="How You Invented Electricity"></a>
+  <a href="https://www.youtube.com/shorts/JcwlOpPGPBg"><img src="docs/demo/saved-by-the-stink.gif" width="190" alt="Saved by the Stink"></a>
+  <a href="https://www.youtube.com/shorts/D0rqckAfzV8"><img src="docs/demo/invented-lighthouse.gif" width="190" alt="How You Invented the Lighthouse"></a>
+</p>
+<p align="center">
+  <a href="https://www.youtube.com/shorts/ZavYvrUcA8Q"><img src="docs/demo/mc-upgrade-rumah.gif" width="190" alt="Upgrade Rumah Minecraft Sampai Kebablasan (1,8 jt views)"></a>
+  <a href="https://www.youtube.com/shorts/XpcNSQ6TjC8"><img src="docs/demo/mc-jatuh-1000-block.gif" width="190" alt="JATUH 1000 Block di minecraft TANPA WATER BUCKET (1,1 jt views)"></a>
+  <a href="https://www.youtube.com/shorts/eViAtHJ07Bk"><img src="docs/demo/mc-babies-are-mined.gif" width="190" alt="In This Town, Babies Are Mined, Not Born (298 rb views)"></a>
+  <a href="https://www.youtube.com/shorts/d7sj_vHCgCc"><img src="docs/demo/mc-menghentikan-petir.gif" width="190" alt="Cara Menghentikan Petir di minecraft (145 rb views)"></a>
+</p>
+<p align="center"><i>Baris atas: short kartun 3D. Baris bawah: short Minecraft. Klik klipnya untuk nonton short lengkapnya di YouTube.</i></p>
+
+Semua frame di-*render* di PC rumahan dengan three.js di dalam Remotion; tanpa AI video generator, tanpa stock footage.
+
+### Paling banyak ditonton
+
+| Views | Short | Channel |
+|---:|---|---|
+| **1,8 jt** | [Upgrade Rumah Minecraft Sampai Kebablasan](https://www.youtube.com/shorts/ZavYvrUcA8Q) | iFanz (Indonesia) |
+| **1,1 jt** | [JATUH 1000 Block di minecraft TANPA WATER BUCKET](https://www.youtube.com/shorts/XpcNSQ6TjC8) | iFanz (Indonesia) |
+| **708 rb** | [Bagaimana Kamu Menemukan Mob Farm di Minecraft](https://www.youtube.com/shorts/8Be9LLauxv8) | iFanz (Indonesia) |
+| **298 rb** | [In This Town, Babies Are Mined, Not Born](https://www.youtube.com/shorts/eViAtHJ07Bk) | RubyBlocked (Inggris) |
+| **145 rb** | [Cara Menghentikan Petir di minecraft](https://www.youtube.com/shorts/d7sj_vHCgCc) | iFanz (Indonesia) |
+
+<sub>Jumlah views YouTube per 3 Desember 2026.</sub>
+
+### Video lain yang dibuat dengan skill ini
+
+| Channel | Video |
+|---|---|
+| [UntoldAnimation](https://www.youtube.com/@UntoldAnimationYT) (Inggris, `cartoon-3d-short`) | [Why Perfect Escape Tunnels Collapse](https://www.youtube.com/shorts/WZYyPAWdEp4) · [The Ships That Climbed a Hill](https://www.youtube.com/shorts/Gdv81sMPrAI) · [The Plumber Who Held the Door for the Mona Lisa Thief](https://www.youtube.com/shorts/pZ3_YFUlHmw) · [Stopped by Thin Air](https://www.youtube.com/shorts/dZ-4eEUPRvQ) · [The Thief Who Died On Time](https://www.youtube.com/shorts/RD29XwYLITE) · [The Thief Who Cried Wolf](https://www.youtube.com/shorts/xkngcssRhjw) |
+| [RubyBlocked](https://www.youtube.com/@RubyBlocked) (Inggris, Minecraft) | [In This Town, Babies Are Mined, Not Born](https://www.youtube.com/shorts/eViAtHJ07Bk) · [In This Town, Forgotten Blocks Vanish](https://www.youtube.com/shorts/eRC9rXeqTPQ) (`minecraft-story`) · [How You Invented the Cobblestone Generator](https://www.youtube.com/shorts/pE9Wfs5ZrcA) · [How You Invented the Mob Farm](https://www.youtube.com/shorts/CXSxaww4vPU) |
+| [iFanz](https://www.youtube.com/@iFanzYT) (Indonesia, Minecraft) | [Upgrade Rumah Minecraft Sampai Kebablasan](https://www.youtube.com/shorts/ZavYvrUcA8Q) · [JATUH 1000 Block di minecraft TANPA WATER BUCKET](https://www.youtube.com/shorts/XpcNSQ6TjC8) · [Bagaimana Kamu Menemukan Mob Farm di Minecraft](https://www.youtube.com/shorts/8Be9LLauxv8) · [Cara Menghentikan Petir di minecraft](https://www.youtube.com/shorts/d7sj_vHCgCc) |
 
 ## Yang perlu disiapkan
 
