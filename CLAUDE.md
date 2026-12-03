@@ -10,6 +10,7 @@ Public MIT repo of Claude Code skills for vertical shorts. People install them b
 
 - `/check`: the same checks as CI (`.github/workflows/check.yml`). Run it before saying a change is done.
 - `/sync-skills [name]`: copy updated skills from `~/.claude/skills/` into `skills/` and keep the repo-side patches.
+- `/fix-issue <number>`: read a GitHub issue, fix it on its own branch, run `/check`, and prepare the PR.
 - Typecheck only: `cd engines/minecraft && npm run typecheck`.
 
 ## Rules (public repo)
