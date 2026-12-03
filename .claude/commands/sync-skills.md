@@ -16,5 +16,5 @@ Sync these skills from `~/.claude/skills/` into `skills/`: $ARGUMENTS (empty mea
    - keep the Linux/macOS Chrome path fallbacks, argparse `--help`, and `encoding="utf-8"` that the repo copy already has. When a file differs only by these, keep the repo version.
 5. `minecraft-story/ENGINE_API.md` documents the engine. Before copying it, `git grep` each new prop or FX name it adds (e.g. a new `...FxDir` or field) in `engines/minecraft/`. If any is missing there, skip the file and tell me the engine needs syncing first.
 6. If a skill's README changed, check whether `README.md` / `README.id.md` at the root need the same change.
-7. Run `/check`, then `git grep -n -i ricks -- skills` (must be empty).
+7. Run `/check`, then `git grep -n -i -w ricks -- skills` (must be empty).
 8. Propose a commit: subject `Sync skills: <what changed>`, with a body listing per skill what changed and which repo-side patches were kept.
