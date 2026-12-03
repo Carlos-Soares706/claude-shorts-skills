@@ -14,7 +14,13 @@ Four [Claude Code](https://claude.com/claude-code) skills for making vertical sh
   <a href="https://www.youtube.com/shorts/JcwlOpPGPBg"><img src="docs/demo/saved-by-the-stink.gif" width="190" alt="Saved by the Stink"></a>
   <a href="https://www.youtube.com/shorts/D0rqckAfzV8"><img src="docs/demo/invented-lighthouse.gif" width="190" alt="How You Invented the Lighthouse"></a>
 </p>
-<p align="center"><i>Click a clip to watch the full short on YouTube.</i></p>
+<p align="center">
+  <a href="https://www.youtube.com/shorts/ZavYvrUcA8Q"><img src="docs/demo/mc-upgrade-rumah.gif" width="190" alt="Upgrade Rumah Minecraft Sampai Kebablasan (1.8M views)"></a>
+  <a href="https://www.youtube.com/shorts/XpcNSQ6TjC8"><img src="docs/demo/mc-jatuh-1000-block.gif" width="190" alt="JATUH 1000 Block di minecraft TANPA WATER BUCKET (1.1M views)"></a>
+  <a href="https://www.youtube.com/shorts/eViAtHJ07Bk"><img src="docs/demo/mc-babies-are-mined.gif" width="190" alt="In This Town, Babies Are Mined, Not Born (298K views)"></a>
+  <a href="https://www.youtube.com/shorts/d7sj_vHCgCc"><img src="docs/demo/mc-menghentikan-petir.gif" width="190" alt="Cara Menghentikan Petir di minecraft (145K views)"></a>
+</p>
+<p align="center"><i>Top row: cartoon 3D shorts. Bottom row: Minecraft shorts. Click a clip to watch the full short on YouTube.</i></p>
 
 Every frame is rendered on a home PC with three.js inside Remotion; no AI video generator, no stock footage.
 
